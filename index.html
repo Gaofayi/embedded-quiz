@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>嵌入式 / Linux 驱动刷题册</title>
+
+<script src="./vendor/tailwind.js"></script>
+<link rel="stylesheet" href="./vendor/atom-one-dark.min.css" />
+<script src="./vendor/vue.global.prod.js"></script>
+<script src="./vendor/marked.min.js"></script>
+<script src="./vendor/purify.min.js"></script>
+<script src="./vendor/highlight.min.js"></script>
+<script src="./vendor/armasm.min.js"></script>
+<script>
+  // 兜底：如果本地依赖没加载起来（Vue 不存在），不再白屏，给出明确提示
+  window.addEventListener('load', function () {
+    setTimeout(function () {
+      if (!window.Vue) {
+        var app = document.getElementById('app');
+        if (app) {
+          app.removeAttribute('v-cloak');
+          app.innerHTML = '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#0f172a;color:#fca5a5;font-family:sans-serif;text-align:center">本地依赖加载失败，请检查 vendor 目录中的文件是否完整。</div>';
+        }
+      }
+    }, 2000);
+  });
+</script>
+
+<style>
+  [v-cloak] { display: none; }
+  body { background: #0f172a; }
+
+  .md-body { color: #e2e8f0; line-height: 1.75; font-size: 15px; }
+  .md-body p { margin: .6rem 0; }
+  .md-body ul { list-style: disc; padding-left: 1.4rem; margin: .5rem 0; }
+  .md-body ol { list-style: decimal; padding-left: 1.4rem; margin: .5rem 0; }
+  .md-body li { margin: .25rem 0; }
+  .md-body code:not(pre code) {
+    background: #0f172a; border: 1px solid #334155; color: #7dd3fc;
+    padding: .1rem .35rem; border-radius: .35rem; font-size: .85em;
+  }
+  .md-body pre {
+    background: #282c34 !important; border-radius: .6rem;
+    padding: 1rem; overflow-x: auto; margin: .75rem 0;
+  }
+  .md-body pre code { font-size: 13px; background: transparent; padding: 0; }
+  .md-body strong { color: #f8fafc; font-weight: 700; }
+  .md-body h1, .md-body h2, .md-body h3 { font-weight: 700; color: #f8fafc; margin: 1rem 0 .5rem; }
+  .md-body h2 { font-size: 1.1rem; }
+  .md-body h3 { font-size: 1rem; }
+  .md-body table { width: 100%; border-collapse: collapse; margin: .75rem 0; font-size: 13px; }
+  .md-body th, .md-body td { border: 1px solid #334155; padding: .4rem .6rem; }
+  .md-body th { background: #1e293b; }
+  .md-body blockquote { border-left: 3px solid #6366f1; padding-left: .8rem; color: #94a3b8; margin: .75rem 0; }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+</style>
+</head>
+
+<body class="text-slate-200">
+<div id="app" v-cloak>
+
+  <!-- 加载中 -->
+  <div v-if="!ready && !loadError" class="min-h-screen flex items-center justify-center">
+    <div class="text-slate-400">正在加载题库…</div>
+  </div>
+
+  <!-- 加载失败 -->
+  <div v-if="loadError" class="min-h-screen flex items-center justify-center p-6">
+    <div class="max-w-md bg-slate-800 border border-rose-500/60 rounded-xl p-6">
+      <h2 class="text-lg font-bold text-rose-300 mb-3">题库加载失败</h2>
+      <p class="text-sm text-slate-300 leading-6">{{ loadError }}</p>
+      <p class="text-sm text-slate-400 leading-6 mt-3">
+        常见原因：直接双击 HTML 以 file:// 协议打开，浏览器会拦截本地 JSON。<br />
+        解决：用 VS Code 的 Live Server 打开，或在同目录放置 questions.js 兜底文件。
+      </p>
+    </div>
+  </div>
+
+  <div v-if="ready" class="md:flex min-h-screen">
+
+    <!-- 侧边栏：小屏横向滚动，大屏纵向 -->
+    <aside class="md:w-64 md:shrink-0 bg-slate-800/70 border-b md:border-b-0 md:border-r border-slate-700">
+      <div class="p-4">
+        <h1 class="text-base font-bold text-white mb-1">{{ meta.title || '嵌入式刷题册' }}</h1>
+        <p class="text-xs text-slate-400">v{{ meta.version || '1.0.0' }}</p>
+      </div>
+
+      <nav class="flex md:flex-col overflow-x-auto md:overflow-visible px-3 pb-3 md:pb-6 gap-1">
+        <button
+          @click="selectCategory('all')"
+          :class="catBtnClass('all')"
+          class="shrink-0 text-left px-3 py-2 rounded-lg text-sm flex items-center justify-between gap-3">
+          <span>全部题目</span>
+          <span class="text-xs text-slate-400">{{ mode === 'wrong' ? wrongCount : questions.length }}</span>
+        </button>
+        <button
+          v-for="cat in categories" :key="cat"
+          @click="selectCategory(cat)"
+          :class="catBtnClass(cat)"
+          class="shrink-0 text-left px-3 py-2 rounded-lg text-sm flex items-center justify-between gap-3">
+          <span>{{ cat }}</span>
+          <span class="text-xs text-slate-400">
+            {{ mode === 'wrong' ? catWrong(cat) : catAnswered(cat) + '/' + catTotal(cat) }}
+          </span>
+        </button>
+      </nav>
+    </aside>
+
+    <!-- 主区域 -->
+    <main class="flex-1 p-4 md:p-8 max-w-4xl w-full mx-auto">
+
+      <!-- 模式切换 + 统计 -->
+      <div class="flex flex-wrap items-center gap-3 mb-5">
+        <div class="inline-flex rounded-lg border border-slate-700 bg-slate-800 p-1">
+          <button @click="setMode('practice')"
+            :class="mode === 'practice' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'"
+            class="px-3 py-1.5 rounded-md text-sm">顺序练习</button>
+          <button @click="setMode('wrong')"
+            :class="mode === 'wrong' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'"
+            class="px-3 py-1.5 rounded-md text-sm">错题本 ({{ wrongCount }})</button>
+        </div>
+        <button @click="resetAll" class="text-xs text-slate-400 hover:text-rose-300 underline underline-offset-2">
+          清空记录
+        </button>
+      </div>
+
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+        <div class="bg-slate-800 border border-slate-700 rounded-lg p-3">
+          <div class="text-xs text-slate-400">总题数</div>
+          <div class="text-xl font-bold text-white mt-1">{{ stats.total }}</div>
+        </div>
+        <div class="bg-slate-800 border border-slate-700 rounded-lg p-3">
+          <div class="text-xs text-slate-400">已做</div>
+          <div class="text-xl font-bold text-white mt-1">{{ stats.answered }}</div>
+        </div>
+        <div class="bg-slate-800 border border-slate-700 rounded-lg p-3">
+          <div class="text-xs text-slate-400">答对</div>
+          <div class="text-xl font-bold text-emerald-400 mt-1">{{ stats.correct }}</div>
+        </div>
+        <div class="bg-slate-800 border border-slate-700 rounded-lg p-3">
+          <div class="text-xs text-slate-400">正确率</div>
+          <div class="text-xl font-bold text-indigo-400 mt-1">{{ stats.rate }}%</div>
+        </div>
+      </div>
+
+      <!-- 题目卡片 -->
+      <question-card
+        v-if="currentQuestion"
+        :key="currentQuestion.id"
+        :question="currentQuestion"
+        :record="progress[currentQuestion.id]"
+        @answered="onAnswered">
+      </question-card>
+
+      <!-- 空状态 -->
+      <div v-else class="bg-slate-800 border border-slate-700 rounded-xl p-10 text-center text-slate-400">
+        {{ mode === 'wrong' ? '错题本是空的，继续保持。' : '该分类下暂无题目。' }}
+      </div>
+
+      <!-- 导航 -->
+      <div v-if="currentQuestion" class="flex items-center justify-between mt-5">
+        <button @click="prev" :disabled="cursor === 0"
+          class="px-4 py-2 rounded-lg text-sm bg-slate-800 border border-slate-700 disabled:opacity-40 hover:border-indigo-400">
+          上一题
+        </button>
+        <span class="text-sm text-slate-400">{{ cursor + 1 }} / {{ filteredQuestions.length }}</span>
+        <button @click="next" :disabled="cursor >= filteredQuestions.length - 1"
+          class="px-4 py-2 rounded-lg text-sm bg-slate-800 border border-slate-700 disabled:opacity-40 hover:border-indigo-400">
+          下一题
+        </button>
+      </div>
+
+    </main>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+/* ---------- 常量与工具函数 ---------- */
+
+const KEYS = {
+  progress: 'eq.progress.v1',
+  wrong: 'eq.wrong.v1',
+  ui: 'eq.ui.v1'
+};
+
+function loadJSON(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+function saveJSON(key, value) {
+  localStorage.setItem(key, JSON.stringify(value));
+}
+
+function normalizeText(s) {
+  return String(s == null ? '' : s).trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function loadScript(src) {
+  return new Promise(function (resolve) {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = function () { resolve(true); };
+    s.onerror = function () { resolve(false); };
+    document.head.appendChild(s);
+  });
+}
+
+function judge(question, userAnswer) {
+  if (question.type === 'single') {
+    return userAnswer === question.answer;
+  }
+  if (question.type === 'multiple') {
+    const a = [].concat(question.answer).slice().sort().join(',');
+    const b = [].concat(userAnswer).slice().sort().join(',');
+    return a === b;
+  }
+  if (question.type === 'text') {
+    const accepts = Array.isArray(question.answer) ? question.answer : [question.answer];
+    const v = normalizeText(userAnswer);
+    return accepts.some(function (item) { return normalizeText(item) === v; });
+  }
+  return false;
+}
+
+/* ---------- Markdown 渲染 ---------- */
+
+marked.setOptions({ gfm: true, breaks: true });
+
+function renderMd(md) {
+  const html = marked.parse(md || '');
+  return DOMPurify.sanitize(html);
+}
+
+/* ---------- 题目卡片组件 ---------- */
+
+const questionCard = {
+  props: ['question', 'record'],
+  emits: ['answered'],
+  data: function () {
+    const isMultiple = this.question.type === 'multiple';
+    const isSingle = this.question.type === 'single';
+    const base = isMultiple ? [] : (isSingle ? null : '');
+    const hasRecord = !!this.record;
+    return {
+      selected: hasRecord ? this.record.userAnswer : base,
+      judged: hasRecord,
+      correct: hasRecord ? this.record.correct : false,
+      showExplanation: false,
+      manualMode: false
+    };
+  },
+  computed: {
+    typeLabel: function () {
+      if (this.question.type === 'single') return '单选题';
+      if (this.question.type === 'multiple') return '多选题';
+      return '填空题';
+    },
+    answerText: function () {
+      return Array.isArray(this.question.answer)
+        ? this.question.answer.join(' / ')
+        : this.question.answer;
+    }
+  },
+  methods: {
+    renderMd: renderMd,
+
+    onOption: function (key) {
+      if (this.judged) return;
+      if (this.question.type === 'single') {
+        this.selected = key;
+        this.submit();
+      } else {
+        const i = this.selected.indexOf(key);
+        if (i >= 0) this.selected.splice(i, 1);
+        else this.selected.push(key);
+      }
+    },
+
+    submit: function () {
+      if (this.question.type === 'multiple' && this.selected.length === 0) return;
+      if (this.question.type === 'text' && !String(this.selected).trim()) return;
+
+      const ok = judge(this.question, this.selected);
+      this.judged = true;
+      this.correct = ok;
+      if (this.question.type === 'text' && !ok) this.manualMode = true;
+      this.$emit('answered', { id: this.question.id, correct: ok, userAnswer: this.selected });
+    },
+
+    manual: function (ok) {
+      this.manualMode = false;
+      this.correct = ok;
+      this.$emit('answered', { id: this.question.id, correct: ok, userAnswer: this.selected });
+    },
+
+    redo: function () {
+      this.selected = this.question.type === 'multiple' ? []
+        : (this.question.type === 'single' ? null : '');
+      this.judged = false;
+      this.correct = false;
+      this.manualMode = false;
+      this.showExplanation = false;
+    },
+
+    optionClass: function (key) {
+      if (!this.judged) {
+        return 'border-slate-600 bg-slate-700/40 hover:border-indigo-400 hover:bg-slate-700';
+      }
+      const isCorrect = Array.isArray(this.question.answer)
+        ? this.question.answer.indexOf(key) >= 0
+        : this.question.answer === key;
+      const isChosen = this.question.type === 'multiple'
+        ? this.selected.indexOf(key) >= 0
+        : this.selected === key;
+      if (isCorrect) return 'border-emerald-500 bg-emerald-500/15 text-emerald-200';
+      if (isChosen) return 'border-rose-500 bg-rose-500/15 text-rose-200';
+      return 'border-slate-700 bg-slate-800/50 opacity-60';
+    },
+
+    highlightCode: function () {
+      this.$nextTick(function () {
+        this.$el.querySelectorAll('pre code').forEach(function (el) {
+          if (!el.dataset.highlighted) {
+            try { hljs.highlightElement(el); } catch (e) { /* 忽略高亮失败 */ }
+          }
+        });
+      });
+    }
+  },
+  watch: {
+    showExplanation: function (v) {
+      if (v) this.highlightCode();
+    }
+  },
+  mounted: function () {
+    this.highlightCode();
+  },
+  template: `
+  <div class="bg-slate-800 rounded-xl border border-slate-700 p-5 md:p-7">
+    <div class="flex flex-wrap items-center gap-2 mb-4">
+      <span class="text-xs px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">{{ typeLabel }}</span>
+      <span class="text-xs px-2 py-0.5 rounded bg-slate-700 text-slate-300">{{ question.category }}</span>
+      <span v-if="question.difficulty" class="text-xs px-2 py-0.5 rounded bg-slate-700 text-amber-300">
+        难度 {{ '★'.repeat(question.difficulty) }}
+      </span>
+      <span v-if="record" class="text-xs px-2 py-0.5 rounded bg-slate-700 text-slate-400">历史记录</span>
+    </div>
+
+    <div class="md-body" v-html="renderMd(question.question)"></div>
+
+    <!-- 选择题选项 -->
+    <div v-if="question.type !== 'text'" class="mt-5 space-y-3">
+      <button
+        v-for="opt in question.options" :key="opt.key"
+        @click="onOption(opt.key)"
+        :disabled="judged"
+        :class="optionClass(opt.key)"
+        class="w-full text-left rounded-lg border px-4 py-3 text-sm transition disabled:cursor-default">
+        <span class="font-bold mr-2">{{ opt.key }}.</span>
+        <span class="md-body" style="display:inline" v-html="renderMd(opt.text)"></span>
+      </button>
+    </div>
+
+    <!-- 填空题输入 -->
+    <div v-else class="mt-5">
+      <input
+        v-model="selected"
+        :disabled="judged"
+        @keyup.enter="submit"
+        type="text"
+        placeholder="输入答案后回车或点提交"
+        class="w-full rounded-lg border border-slate-600 bg-slate-900 px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-400 disabled:opacity-70" />
+    </div>
+
+    <!-- 多选 / 填空提交按钮 -->
+    <button
+      v-if="!judged && question.type !== 'single'"
+      @click="submit"
+      :disabled="question.type === 'multiple' ? selected.length === 0 : !String(selected).trim()"
+      class="mt-4 px-4 py-2 rounded-lg text-sm bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed">
+      提交答案
+    </button>
+
+    <!-- 判定横幅 -->
+    <div v-if="judged"
+      :class="correct ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300' : 'bg-rose-500/15 border-rose-500/50 text-rose-300'"
+      class="mt-4 rounded-lg border p-3 text-sm">
+      <strong>{{ correct ? '回答正确' : '回答错误' }}</strong>
+      <span v-if="question.type === 'text' && !correct" class="block mt-1 text-slate-300">
+        参考答案：{{ answerText }}
+      </span>
+    </div>
+
+    <!-- 填空手动自评 -->
+    <div v-if="manualMode" class="mt-3 flex gap-3">
+      <button @click="manual(true)"
+        class="px-3 py-1.5 rounded-lg text-xs bg-emerald-600 hover:bg-emerald-500 text-white">
+        我答对了
+      </button>
+      <button @click="manual(false)"
+        class="px-3 py-1.5 rounded-lg text-xs bg-rose-600 hover:bg-rose-500 text-white">
+        我答错了
+      </button>
+    </div>
+
+    <!-- 解析 -->
+    <div class="mt-5 border-t border-slate-700 pt-4">
+      <button @click="showExplanation = !showExplanation"
+        class="text-sm text-indigo-400 hover:text-indigo-300">
+        {{ showExplanation ? '收起解析' : '查看解析' }}
+      </button>
+      <div v-if="showExplanation" class="md-body mt-3" v-html="renderMd(question.explanation)"></div>
+    </div>
+
+    <!-- 重做 -->
+    <div v-if="judged" class="mt-5">
+      <button @click="redo"
+        class="px-3 py-1.5 rounded-lg text-xs border border-slate-600 text-slate-300 hover:border-indigo-400">
+        重新作答
+      </button>
+    </div>
+  </div>
+  `
+};
+
+/* ---------- 根应用 ---------- */
+
+const app = Vue.createApp({
+  data: function () {
+    return {
+      ready: false,
+      loadError: '',
+      meta: {},
+      questions: [],
+      mode: 'practice',
+      activeCategory: 'all',
+      cursor: 0,
+      progress: {},
+      wrong: {}
+    };
+  },
+  computed: {
+    categories: function () {
+      const counts = {};
+      this.questions.forEach(function (q) {
+        counts[q.category] = (counts[q.category] || 0) + 1;
+      });
+      const order = this.meta.categories || [];
+      const names = [].concat(order, Object.keys(counts)).filter(function (v, i, arr) {
+        return arr.indexOf(v) === i && counts[v];
+      });
+      return names;
+    },
+    filteredQuestions: function () {
+      const self = this;
+      let list = this.questions;
+      if (this.activeCategory !== 'all') {
+        list = list.filter(function (q) { return q.category === self.activeCategory; });
+      }
+      if (this.mode === 'wrong') {
+        list = list.filter(function (q) { return !!self.wrong[q.id]; });
+      }
+      return list;
+    },
+    currentQuestion: function () {
+      return this.filteredQuestions[this.cursor] || null;
+    },
+    wrongCount: function () {
+      return Object.keys(this.wrong).length;
+    },
+    stats: function () {
+      const ids = Object.keys(this.progress);
+      const answered = ids.length;
+      const correct = ids.filter(function (id) { return this.progress[id].correct; }, this).length;
+      return {
+        total: this.questions.length,
+        answered: answered,
+        correct: correct,
+        rate: answered ? Math.round(correct / answered * 100) : 0
+      };
+    }
+  },
+  watch: {
+    mode: function () { this.persistUi(); },
+    activeCategory: function () { this.persistUi(); }
+  },
+  methods: {
+    catTotal: function (cat) {
+      return this.questions.filter(function (q) { return q.category === cat; }).length;
+    },
+    catAnswered: function (cat) {
+      return this.questions.filter(function (q) {
+        return q.category === cat && this.progress[q.id];
+      }, this).length;
+    },
+    catWrong: function (cat) {
+      return this.questions.filter(function (q) {
+        return q.category === cat && this.wrong[q.id];
+      }, this).length;
+    },
+    catBtnClass: function (cat) {
+      const active = this.activeCategory === cat;
+      return active
+        ? 'bg-indigo-600/20 text-indigo-200 border border-indigo-500/50'
+        : 'text-slate-300 hover:bg-slate-700/60 border border-transparent';
+    },
+    selectCategory: function (cat) {
+      this.activeCategory = cat;
+      this.cursor = 0;
+    },
+    setMode: function (m) {
+      this.mode = m;
+      this.cursor = 0;
+    },
+    prev: function () {
+      if (this.cursor > 0) this.cursor--;
+    },
+    next: function () {
+      if (this.cursor < this.filteredQuestions.length - 1) this.cursor++;
+    },
+    persistUi: function () {
+      saveJSON(KEYS.ui, { mode: this.mode, activeCategory: this.activeCategory });
+    },
+    onAnswered: function (payload) {
+      this.progress[payload.id] = {
+        correct: payload.correct,
+        userAnswer: payload.userAnswer,
+        ts: Date.now()
+      };
+      if (payload.correct) {
+        delete this.wrong[payload.id];
+      } else {
+        const prev = this.wrong[payload.id];
+        this.wrong[payload.id] = {
+          count: prev ? prev.count + 1 : 1,
+          lastTs: Date.now()
+        };
+      }
+      saveJSON(KEYS.progress, this.progress);
+      saveJSON(KEYS.wrong, this.wrong);
+    },
+    resetAll: function () {
+      if (confirm('确定清空全部作答记录和错题本吗？此操作不可恢复。')) {
+        this.progress = {};
+        this.wrong = {};
+        localStorage.removeItem(KEYS.progress);
+        localStorage.removeItem(KEYS.wrong);
+      }
+    },
+    applyData: function (data) {
+      this.meta = data.meta || {};
+      this.questions = data.questions || [];
+      this.ready = true;
+      this.cursor = 0;
+    },
+    init: function () {
+      const savedUi = loadJSON(KEYS.ui, null);
+      if (savedUi) {
+        if (savedUi.mode === 'practice' || savedUi.mode === 'wrong') this.mode = savedUi.mode;
+        if (savedUi.activeCategory) this.activeCategory = savedUi.activeCategory;
+      }
+      this.progress = loadJSON(KEYS.progress, {});
+      this.wrong = loadJSON(KEYS.wrong, {});
+
+      const self = this;
+      fetch('./questions.json')
+        .then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.json();
+        })
+        .then(function (data) {
+          self.applyData(data);
+        })
+        .catch(function () {
+          loadScript('./questions.js').then(function (ok) {
+            if (ok && window.QUESTION_DATA) {
+              self.applyData(window.QUESTION_DATA);
+            } else {
+              self.loadError = '无法读取 questions.json，且未找到 questions.js 兜底文件。';
+            }
+          });
+        });
+    }
+  },
+  mounted: function () {
+    this.init();
+  }
+});
+
+app.component('question-card', questionCard);
+app.mount('#app');
+
+/* ---------- highlight.js 别名：题库里统一用 asm 表示 ARM 汇编 ---------- */
+try {
+  hljs.registerAliases(['asm'], { languageName: 'armasm' });
+} catch (e) { /* 语言包未加载时忽略 */ }
+</script>
+</body>
+</html>
