@@ -94,7 +94,7 @@
           :class="catBtnClass('all')"
           class="shrink-0 text-left px-3 py-2 rounded-lg text-sm flex items-center justify-between gap-3">
           <span>全部题目</span>
-          <span class="text-xs text-slate-400">{{ mode === 'wrong' ? wrongCount : questions.length }}</span>
+          <span class="text-xs text-slate-400">{{ mode === 'wrong' ? wrongCount : (mode === 'todo' ? todoCount : questions.length) }}</span>
         </button>
         <button
           v-for="cat in categories" :key="cat"
@@ -103,7 +103,7 @@
           class="shrink-0 text-left px-3 py-2 rounded-lg text-sm flex items-center justify-between gap-3">
           <span>{{ cat }}</span>
           <span class="text-xs text-slate-400">
-            {{ mode === 'wrong' ? catWrong(cat) : catAnswered(cat) + '/' + catTotal(cat) }}
+            {{ mode === 'wrong' ? catWrong(cat) : (mode === 'todo' ? catTodo(cat) : catAnswered(cat) + '/' + catTotal(cat)) }}
           </span>
         </button>
       </nav>
@@ -118,6 +118,9 @@
           <button @click="setMode('practice')"
             :class="mode === 'practice' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'"
             class="px-3 py-1.5 rounded-md text-sm">顺序练习</button>
+          <button @click="setMode('todo')"
+            :class="mode === 'todo' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'"
+            class="px-3 py-1.5 rounded-md text-sm">未做题 ({{ todoCount }})</button>
           <button @click="setMode('wrong')"
             :class="mode === 'wrong' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'"
             class="px-3 py-1.5 rounded-md text-sm">错题本 ({{ wrongCount }})</button>
@@ -157,7 +160,7 @@
 
       <!-- 空状态 -->
       <div v-else class="bg-slate-800 border border-slate-700 rounded-xl p-10 text-center text-slate-400">
-        {{ mode === 'wrong' ? '错题本是空的，继续保持。' : '该分类下暂无题目。' }}
+        {{ mode === 'wrong' ? '错题本是空的，继续保持。' : (mode === 'todo' ? '这个分类的题都做完了，换个分类或去错题本复习吧。' : '该分类下暂无题目。') }}
       </div>
 
       <!-- 导航 -->
@@ -451,6 +454,7 @@ const app = Vue.createApp({
       mode: 'practice',
       activeCategory: 'all',
       cursor: 0,
+      pendingCursor: 0,
       progress: {},
       wrong: {}
     };
@@ -476,6 +480,9 @@ const app = Vue.createApp({
       if (this.mode === 'wrong') {
         list = list.filter(function (q) { return !!self.wrong[q.id]; });
       }
+      if (this.mode === 'todo') {
+        list = list.filter(function (q) { return !self.progress[q.id]; });
+      }
       return list;
     },
     currentQuestion: function () {
@@ -483,6 +490,9 @@ const app = Vue.createApp({
     },
     wrongCount: function () {
       return Object.keys(this.wrong).length;
+    },
+    todoCount: function () {
+      return this.questions.filter(function (q) { return !this.progress[q.id]; }, this).length;
     },
     stats: function () {
       const ids = Object.keys(this.progress);
@@ -498,7 +508,13 @@ const app = Vue.createApp({
   },
   watch: {
     mode: function () { this.persistUi(); },
-    activeCategory: function () { this.persistUi(); }
+    activeCategory: function () { this.persistUi(); },
+    cursor: function () { this.persistUi(); },
+    filteredQuestions: function (list) {
+      if (this.cursor > list.length - 1) {
+        this.cursor = Math.max(0, list.length - 1);
+      }
+    }
   },
   methods: {
     catTotal: function (cat) {
@@ -512,6 +528,11 @@ const app = Vue.createApp({
     catWrong: function (cat) {
       return this.questions.filter(function (q) {
         return q.category === cat && this.wrong[q.id];
+      }, this).length;
+    },
+    catTodo: function (cat) {
+      return this.questions.filter(function (q) {
+        return q.category === cat && !this.progress[q.id];
       }, this).length;
     },
     catBtnClass: function (cat) {
@@ -535,7 +556,11 @@ const app = Vue.createApp({
       if (this.cursor < this.filteredQuestions.length - 1) this.cursor++;
     },
     persistUi: function () {
-      saveJSON(KEYS.ui, { mode: this.mode, activeCategory: this.activeCategory });
+      saveJSON(KEYS.ui, {
+        mode: this.mode,
+        activeCategory: this.activeCategory,
+        cursor: this.cursor
+      });
     },
     onAnswered: function (payload) {
       this.progress[payload.id] = {
@@ -567,13 +592,20 @@ const app = Vue.createApp({
       this.meta = data.meta || {};
       this.questions = data.questions || [];
       this.ready = true;
-      this.cursor = 0;
+      const self = this;
+      this.$nextTick(function () {
+        if (self.pendingCursor >= self.filteredQuestions.length) self.cursor = 0;
+        else self.cursor = self.pendingCursor;
+      });
     },
     init: function () {
       const savedUi = loadJSON(KEYS.ui, null);
       if (savedUi) {
-        if (savedUi.mode === 'practice' || savedUi.mode === 'wrong') this.mode = savedUi.mode;
+        if (savedUi.mode === 'practice' || savedUi.mode === 'wrong' || savedUi.mode === 'todo') {
+          this.mode = savedUi.mode;
+        }
         if (savedUi.activeCategory) this.activeCategory = savedUi.activeCategory;
+        this.pendingCursor = savedUi.cursor || 0;
       }
       this.progress = loadJSON(KEYS.progress, {});
       this.wrong = loadJSON(KEYS.wrong, {});
