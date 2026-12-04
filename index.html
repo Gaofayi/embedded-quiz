@@ -125,6 +125,19 @@
             :class="mode === 'wrong' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'"
             class="px-3 py-1.5 rounded-md text-sm">错题本 ({{ wrongCount }})</button>
         </div>
+        <button @click="manualSync"
+          :class="{
+            'border-emerald-500/60 text-emerald-300': syncStatus === 'synced',
+            'border-rose-500/60 text-rose-300': syncStatus === 'error',
+            'border-amber-500/60 text-amber-300': syncStatus === 'pulling' || syncStatus === 'pushing',
+            'border-slate-600 text-slate-300': syncStatus === 'off' || syncStatus === 'idle'
+          }"
+          class="px-3 py-1.5 rounded-lg border text-xs bg-slate-800 whitespace-nowrap">
+          <span v-if="syncStatus === 'off'">☁ 配置云同步</span>
+          <span v-else-if="syncStatus === 'pulling' || syncStatus === 'pushing'">☁ 同步中…</span>
+          <span v-else-if="syncStatus === 'error'">☁ 同步失败，点击重试</span>
+          <span v-else>☁ {{ syncMessage }}</span>
+        </button>
         <div class="flex items-center gap-3">
           <button @click="exportData" class="text-xs text-slate-400 hover:text-indigo-300 underline underline-offset-2">
             导出进度
@@ -136,6 +149,31 @@
             清空记录
           </button>
           <input ref="importFile" type="file" accept=".json,application/json" class="hidden" @change="importData">
+        </div>
+      </div>
+
+      <!-- 云同步令牌配置 -->
+      <div v-if="showTokenPanel" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+        @click.self="showTokenPanel = false">
+        <div class="w-full max-w-md rounded-xl border border-slate-700 bg-slate-800 p-5">
+          <h3 class="text-base font-semibold text-slate-100 mb-2">云同步配置</h3>
+          <p class="text-xs text-slate-400 leading-relaxed mb-3">
+            进度通过 GitHub 私有仓库 <span class="text-slate-200">embedded-quiz-data</span> 自动同步。请使用「细粒度令牌」，仅授权该仓库并给予 Contents 读写权限；令牌只保存在本设备，不会写进进度文件，也不会导出。
+          </p>
+          <input v-model="tokenDraft" type="password" placeholder="粘贴 github_pat_... 令牌"
+            class="w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-100 mb-3">
+          <div class="flex items-center justify-between gap-2">
+            <a href="https://github.com/settings/personal-access-tokens" target="_blank"
+              class="text-xs text-indigo-300 underline underline-offset-2 whitespace-nowrap">如何生成令牌？</a>
+            <div class="flex gap-2">
+              <button v-if="syncToken" @click="clearTokenConfig"
+                class="px-3 py-1.5 rounded-lg text-xs text-rose-300 border border-slate-600">清除</button>
+              <button @click="showTokenPanel = false"
+                class="px-3 py-1.5 rounded-lg text-xs text-slate-300 border border-slate-600">取消</button>
+              <button @click="saveTokenConfig"
+                class="px-3 py-1.5 rounded-lg text-xs bg-indigo-600 text-white">保存并同步</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -197,8 +235,30 @@
 const KEYS = {
   progress: 'eq.progress.v1',
   wrong: 'eq.wrong.v1',
-  ui: 'eq.ui.v1'
+  ui: 'eq.ui.v1',
+  token: 'eq.sync.token.v1'
 };
+
+const SYNC = {
+  owner: 'Gaofayi',
+  repo: 'embedded-quiz-data',
+  path: 'progress.json',
+  api: 'https://api.github.com/repos/Gaofayi/embedded-quiz-data/contents/progress.json'
+};
+
+function utf8ToB64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function b64ToUtf8(b64) {
+  const bin = atob(String(b64).replace(/\s/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder('utf-8').decode(bytes);
+}
 
 function loadJSON(key, fallback) {
   try {
@@ -465,7 +525,14 @@ const app = Vue.createApp({
       cursor: 0,
       pendingCursor: 0,
       progress: {},
-      wrong: {}
+      wrong: {},
+      syncToken: '',
+      syncStatus: 'off',
+      syncMessage: '',
+      lastSyncAt: 0,
+      cloudSha: '',
+      showTokenPanel: false,
+      tokenDraft: ''
     };
   },
   computed: {
@@ -588,6 +655,7 @@ const app = Vue.createApp({
       }
       saveJSON(KEYS.progress, this.progress);
       saveJSON(KEYS.wrong, this.wrong);
+      this.schedulePush();
     },
     resetAll: function () {
       if (confirm('确定清空全部作答记录和错题本吗？此操作不可恢复。')) {
@@ -638,43 +706,162 @@ const app = Vue.createApp({
           alert('文件格式不符：请选择本系统导出的进度文件。');
           return;
         }
-        const inProgress = incoming.progress;
-        const inWrong = incoming.wrong || {};
-        let added = 0;
-        let updated = 0;
-        const merged = Object.assign({}, self.progress);
-        Object.keys(inProgress).forEach(function (id) {
-          const mine = merged[id];
-          const theirs = inProgress[id];
-          if (!mine) {
-            merged[id] = theirs;
-            added++;
-          } else if ((theirs.ts || 0) > (mine.ts || 0)) {
-            merged[id] = theirs;
-            updated++;
-          }
-        });
-        // 依据合并后的 progress 重建错题，保证错题本与作答记录一致
-        const rebuiltWrong = {};
-        Object.keys(merged).forEach(function (id) {
-          if (merged[id].correct === false) {
-            const a = self.wrong[id] || {};
-            const b = inWrong[id] || {};
-            rebuiltWrong[id] = {
-              count: Math.max(a.count || 1, b.count || 1),
-              lastTs: Math.max(a.lastTs || 0, b.lastTs || 0, merged[id].ts || 0)
-            };
-          }
-        });
-        self.progress = merged;
-        self.wrong = rebuiltWrong;
-        saveJSON(KEYS.progress, self.progress);
-        saveJSON(KEYS.wrong, self.wrong);
-        if (self.cursor >= self.filteredQuestions.length) self.cursor = 0;
-        alert('导入完成：新增 ' + added + ' 条，更新 ' + updated + ' 条，当前共记录 ' + Object.keys(merged).length + ' 题。');
+        const r = self.applyIncoming(incoming.progress, incoming.wrong || {});
+        alert('导入完成：新增 ' + r.added + ' 条，更新 ' + r.updated + ' 条，当前共记录 ' + Object.keys(self.progress).length + ' 题。');
       };
       reader.readAsText(file);
       e.target.value = '';
+    },
+    // 合并外部进度（文件导入 / 云端拉取共用）：按 ts 取新、本机无则新增，并重建错题
+    applyIncoming: function (inProgress, inWrong) {
+      let added = 0;
+      let updated = 0;
+      const self = this;
+      const merged = Object.assign({}, this.progress);
+      Object.keys(inProgress).forEach(function (id) {
+        const mine = merged[id];
+        const theirs = inProgress[id];
+        if (!mine) {
+          merged[id] = theirs;
+          added++;
+        } else if ((theirs.ts || 0) > (mine.ts || 0)) {
+          merged[id] = theirs;
+          updated++;
+        }
+      });
+      const rebuiltWrong = {};
+      Object.keys(merged).forEach(function (id) {
+        if (merged[id].correct === false) {
+          const a = self.wrong[id] || {};
+          const b = inWrong[id] || {};
+          rebuiltWrong[id] = {
+            count: Math.max(a.count || 1, b.count || 1),
+            lastTs: Math.max(a.lastTs || 0, b.lastTs || 0, merged[id].ts || 0)
+          };
+        }
+      });
+      this.progress = merged;
+      this.wrong = rebuiltWrong;
+      saveJSON(KEYS.progress, this.progress);
+      saveJSON(KEYS.wrong, this.wrong);
+      if (this.cursor >= this.filteredQuestions.length) this.cursor = 0;
+      return { added: added, updated: updated };
+    },
+    // ---------- 云同步 ----------
+    setSync: function (status, msg) {
+      this.syncStatus = status;
+      this.syncMessage = msg || '';
+    },
+    formatClock: function (ts) {
+      if (!ts) return '';
+      const d = new Date(ts);
+      const pad = function (n) { return String(n).padStart(2, '0'); };
+      return pad(d.getHours()) + ':' + pad(d.getMinutes());
+    },
+    githubRequest: function (method, body) {
+      const opts = {
+        method: method,
+        headers: {
+          Authorization: 'Bearer ' + this.syncToken,
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28'
+        }
+      };
+      if (body) {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(body);
+      }
+      return fetch(SYNC.api, opts).then(function (res) {
+        const wrap = function (data) { return { ok: res.ok, status: res.status, data: data }; };
+        if (res.status === 204) return wrap(null);
+        return res.json().then(wrap).catch(function () { return wrap(null); });
+      });
+    },
+    pullFromCloud: function () {
+      const self = this;
+      this.setSync('pulling', '正在拉取云端进度…');
+      return this.githubRequest('GET').then(function (r) {
+        if (r.status === 401) { self.setSync('error', '令牌无效或已过期，请重新配置'); return; }
+        if (r.status === 404) { self.setSync('error', '云端文件不存在'); return; }
+        if (!r.ok) { self.setSync('error', '拉取失败（' + r.status + '）'); return; }
+        const cloud = JSON.parse(b64ToUtf8(r.data.content));
+        self.cloudSha = r.data.sha;
+        self.applyIncoming(cloud.progress || {}, cloud.wrong || {});
+        self.lastSyncAt = Date.now();
+        self.setSync('synced', '已同步 ' + self.formatClock(self.lastSyncAt));
+      }).catch(function () {
+        self.setSync('error', '网络异常，已使用本地进度');
+      });
+    },
+    pushToCloud: function () {
+      const self = this;
+      if (!this.syncToken) return Promise.resolve();
+      if (this._syncBusy) { this.schedulePush(); return Promise.resolve(); }
+      this._syncBusy = true;
+      this.setSync('pushing', '正在上传…');
+      const attempt = function (retries) {
+        return self.githubRequest('GET').then(function (r) {
+          if (r.status === 401) { self.setSync('error', '令牌无效或已过期'); return null; }
+          if (r.ok) {
+            const cloud = JSON.parse(b64ToUtf8(r.data.content));
+            self.cloudSha = r.data.sha;
+            self.applyIncoming(cloud.progress || {}, cloud.wrong || {});
+          }
+          const payload = {
+            app: 'embedded-quiz',
+            version: 1,
+            updatedAt: Date.now(),
+            progress: self.progress,
+            wrong: self.wrong
+          };
+          return self.githubRequest('PUT', {
+            message: 'sync progress ' + new Date().toISOString(),
+            content: utf8ToB64(JSON.stringify(payload)),
+            sha: self.cloudSha
+          }).then(function (w) {
+            if (w.status === 409 && retries > 0) { return attempt(retries - 1); }
+            if (!w.ok) { self.setSync('error', '上传失败（' + w.status + '）'); return; }
+            self.cloudSha = w.data.content.sha;
+            self.lastSyncAt = Date.now();
+            self.setSync('synced', '已同步 ' + self.formatClock(self.lastSyncAt));
+          });
+        });
+      };
+      return attempt(2).catch(function () {
+        self.setSync('error', '网络异常，本地进度已保存');
+      }).then(function () { self._syncBusy = false; });
+    },
+    schedulePush: function () {
+      const self = this;
+      if (!this.syncToken) return;
+      if (this._pushTimer) clearTimeout(this._pushTimer);
+      this._pushTimer = setTimeout(function () { self.pushToCloud(); }, 2500);
+    },
+    manualSync: function () {
+      if (!this.syncToken) { this.showTokenPanel = true; return; }
+      if (this._syncBusy) return;
+      this.pushToCloud();
+    },
+    openTokenPanel: function () {
+      this.tokenDraft = this.syncToken;
+      this.showTokenPanel = true;
+    },
+    saveTokenConfig: function () {
+      const t = this.tokenDraft.trim();
+      if (!t) { alert('请粘贴访问令牌'); return; }
+      const self = this;
+      this.syncToken = t;
+      localStorage.setItem(KEYS.token, t);
+      this.showTokenPanel = false;
+      this.pullFromCloud().then(function () { self.schedulePush(); });
+    },
+    clearTokenConfig: function () {
+      this.syncToken = '';
+      this.tokenDraft = '';
+      localStorage.removeItem(KEYS.token);
+      this.cloudSha = '';
+      this.showTokenPanel = false;
+      this.setSync('off', '未配置云同步');
     },
     applyData: function (data) {
       this.meta = data.meta || {};
@@ -685,6 +872,7 @@ const app = Vue.createApp({
         if (self.pendingCursor >= self.filteredQuestions.length) self.cursor = 0;
         else self.cursor = self.pendingCursor;
       });
+      if (this.syncToken) this.pullFromCloud();
     },
     init: function () {
       const savedUi = loadJSON(KEYS.ui, null);
@@ -697,6 +885,9 @@ const app = Vue.createApp({
       }
       this.progress = loadJSON(KEYS.progress, {});
       this.wrong = loadJSON(KEYS.wrong, {});
+      this.syncToken = loadJSON(KEYS.token, '');
+      if (this.syncToken) this.setSync('idle', '等待同步');
+      else this.setSync('off', '未配置云同步');
 
       const self = this;
       fetch('./questions.json')
