@@ -125,9 +125,18 @@
             :class="mode === 'wrong' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'"
             class="px-3 py-1.5 rounded-md text-sm">错题本 ({{ wrongCount }})</button>
         </div>
-        <button @click="resetAll" class="text-xs text-slate-400 hover:text-rose-300 underline underline-offset-2">
-          清空记录
-        </button>
+        <div class="flex items-center gap-3">
+          <button @click="exportData" class="text-xs text-slate-400 hover:text-indigo-300 underline underline-offset-2">
+            导出进度
+          </button>
+          <button @click="pickImport" class="text-xs text-slate-400 hover:text-indigo-300 underline underline-offset-2">
+            导入合并
+          </button>
+          <button @click="resetAll" class="text-xs text-slate-400 hover:text-rose-300 underline underline-offset-2">
+            清空记录
+          </button>
+          <input ref="importFile" type="file" accept=".json,application/json" class="hidden" @change="importData">
+        </div>
       </div>
 
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
@@ -587,6 +596,85 @@ const app = Vue.createApp({
         localStorage.removeItem(KEYS.progress);
         localStorage.removeItem(KEYS.wrong);
       }
+    },
+    exportData: function () {
+      const payload = {
+        app: 'embedded-quiz',
+        version: 1,
+        exportedAt: Date.now(),
+        progress: this.progress,
+        wrong: this.wrong
+      };
+      const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const d = new Date();
+      const pad = function (n) { return String(n).padStart(2, '0'); };
+      const name = 'embedded-quiz-progress-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.json';
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    },
+    pickImport: function () {
+      this.$refs.importFile.click();
+    },
+    importData: function (e) {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const self = this;
+      const reader = new FileReader();
+      reader.onload = function () {
+        let incoming;
+        try {
+          incoming = JSON.parse(reader.result);
+        } catch (err) {
+          alert('文件解析失败：不是有效的 JSON 文件。');
+          return;
+        }
+        if (!incoming || incoming.app !== 'embedded-quiz' || !incoming.progress || typeof incoming.progress !== 'object') {
+          alert('文件格式不符：请选择本系统导出的进度文件。');
+          return;
+        }
+        const inProgress = incoming.progress;
+        const inWrong = incoming.wrong || {};
+        let added = 0;
+        let updated = 0;
+        const merged = Object.assign({}, self.progress);
+        Object.keys(inProgress).forEach(function (id) {
+          const mine = merged[id];
+          const theirs = inProgress[id];
+          if (!mine) {
+            merged[id] = theirs;
+            added++;
+          } else if ((theirs.ts || 0) > (mine.ts || 0)) {
+            merged[id] = theirs;
+            updated++;
+          }
+        });
+        // 依据合并后的 progress 重建错题，保证错题本与作答记录一致
+        const rebuiltWrong = {};
+        Object.keys(merged).forEach(function (id) {
+          if (merged[id].correct === false) {
+            const a = self.wrong[id] || {};
+            const b = inWrong[id] || {};
+            rebuiltWrong[id] = {
+              count: Math.max(a.count || 1, b.count || 1),
+              lastTs: Math.max(a.lastTs || 0, b.lastTs || 0, merged[id].ts || 0)
+            };
+          }
+        });
+        self.progress = merged;
+        self.wrong = rebuiltWrong;
+        saveJSON(KEYS.progress, self.progress);
+        saveJSON(KEYS.wrong, self.wrong);
+        if (self.cursor >= self.filteredQuestions.length) self.cursor = 0;
+        alert('导入完成：新增 ' + added + ' 条，更新 ' + updated + ' 条，当前共记录 ' + Object.keys(merged).length + ' 题。');
+      };
+      reader.readAsText(file);
+      e.target.value = '';
     },
     applyData: function (data) {
       this.meta = data.meta || {};
