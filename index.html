@@ -520,7 +520,8 @@ const app = Vue.createApp({
       loadError: '',
       meta: {},
       questions: [],
-      mode: 'practice',
+      mode: 'todo',
+      modePinned: false,
       activeCategory: 'all',
       cursor: 0,
       pendingCursor: 0,
@@ -622,6 +623,7 @@ const app = Vue.createApp({
       this.cursor = 0;
     },
     setMode: function (m) {
+      this.modePinned = true;
       this.mode = m;
       this.cursor = 0;
     },
@@ -634,6 +636,7 @@ const app = Vue.createApp({
     persistUi: function () {
       saveJSON(KEYS.ui, {
         mode: this.mode,
+        modePinned: this.modePinned,
         activeCategory: this.activeCategory,
         cursor: this.cursor
       });
@@ -876,7 +879,8 @@ const app = Vue.createApp({
     },
     init: function () {
       const savedUi = loadJSON(KEYS.ui, null);
-      if (savedUi) {
+      // 仅当用户主动点过某个模式（modePinned）才恢复；否则保持默认：未做题、全部分类、第一道
+      if (savedUi && savedUi.modePinned) {
         if (savedUi.mode === 'practice' || savedUi.mode === 'wrong' || savedUi.mode === 'todo') {
           this.mode = savedUi.mode;
         }
