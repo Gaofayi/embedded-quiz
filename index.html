@@ -107,11 +107,22 @@
           </span>
         </button>
       </nav>
+
+      <div class="px-3 pb-4">
+        <button
+          @click="setView('words')"
+          :class="view === 'words' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-700/60'"
+          class="w-full text-left px-3 py-2 rounded-lg text-sm flex items-center justify-between gap-3">
+          <span>单词本</span>
+          <span class="text-xs opacity-80">{{ wordKnownCount }}/{{ words.length }}</span>
+        </button>
+      </div>
     </aside>
 
     <!-- 主区域 -->
     <main class="flex-1 p-4 md:p-8 max-w-4xl w-full mx-auto">
 
+      <div v-if="view === 'quiz'">
       <!-- 模式切换 + 统计 -->
       <div class="flex flex-wrap items-center gap-3 mb-5">
         <div class="inline-flex rounded-lg border border-slate-700 bg-slate-800 p-1">
@@ -222,6 +233,56 @@
           下一题
         </button>
       </div>
+      </div>
+
+      <!-- 单词本 -->
+      <div v-else class="bg-slate-800 rounded-xl border border-slate-700 p-5 md:p-7">
+        <div class="flex items-center justify-between mb-5">
+          <div>
+            <h2 class="text-lg font-semibold text-white">嵌入式英语单词</h2>
+            <p class="text-sm text-slate-400 mt-1">已掌握 {{ wordKnownCount }} / {{ words.length }}，剩余 {{ wordLeftCount }} 个</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button @click="resetWordState" class="px-3 py-2 rounded-lg text-sm bg-slate-700/60 text-slate-300 hover:bg-slate-700">重置</button>
+            <button @click="setView('quiz')" class="px-3 py-2 rounded-lg text-sm bg-slate-700/60 text-slate-300 hover:bg-slate-700">返回刷题</button>
+          </div>
+        </div>
+
+        <div v-if="!currentWord" class="text-center py-10">
+          <template v-if="wordLeftCount === 0">
+            <p class="text-2xl mb-2">🎉</p>
+            <p class="text-lg text-white mb-2">全部 {{ words.length }} 个单词都已掌握</p>
+            <p class="text-sm text-slate-400 mb-6">重置后可重新过一遍</p>
+          </template>
+          <template v-else>
+            <p class="text-slate-300 mb-6">本次复习 {{ wordLeftCount }} 个还没掌握的单词，模糊和不认识的会自动再来一轮</p>
+            <button @click="startWords" class="px-6 py-2.5 rounded-lg bg-indigo-600 text-white text-sm hover:bg-indigo-500">开始背单词</button>
+          </template>
+        </div>
+
+        <div v-else>
+          <div class="flex items-center justify-between text-sm text-slate-400 mb-4">
+            <span>第 {{ round }} 轮</span>
+            <span>{{ studyPos + 1 }} / {{ studyList.length }}</span>
+          </div>
+
+          <div @click="flipWord" class="cursor-pointer bg-slate-900/60 border border-slate-700 rounded-xl p-8 md:p-12 text-center min-h-[220px] flex flex-col items-center justify-center">
+            <p class="text-3xl md:text-4xl font-bold text-white tracking-wide">{{ currentWord.word }}</p>
+            <p class="text-sm text-slate-400 mt-2">{{ currentWord.pos }}</p>
+            <div v-if="flipped" class="mt-6">
+              <p v-if="currentWord.full" class="text-sm text-indigo-300 mb-2">{{ currentWord.full }}</p>
+              <p class="text-xl text-slate-100">{{ currentWord.zh }}</p>
+            </div>
+            <p v-else class="text-xs text-slate-500 mt-6">点击卡片查看释义</p>
+          </div>
+
+          <div class="grid grid-cols-3 gap-3 mt-5">
+            <button @click="answerWord('unknown')" class="py-2.5 rounded-lg text-sm bg-rose-500/15 text-rose-300 border border-rose-500/40 hover:bg-rose-500/25">不认识</button>
+            <button @click="answerWord('vague')" class="py-2.5 rounded-lg text-sm bg-amber-500/15 text-amber-300 border border-amber-500/40 hover:bg-amber-500/25">模糊</button>
+            <button @click="answerWord('known')" class="py-2.5 rounded-lg text-sm bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25">认识</button>
+          </div>
+        </div>
+      </div>
 
     </main>
   </div>
@@ -236,7 +297,8 @@ const KEYS = {
   progress: 'eq.progress.v1',
   wrong: 'eq.wrong.v1',
   ui: 'eq.ui.v1',
-  token: 'eq.sync.token.v1'
+  token: 'eq.sync.token.v1',
+  words: 'eq.words.v1'
 };
 
 const SYNC = {
@@ -533,7 +595,15 @@ const app = Vue.createApp({
       lastSyncAt: 0,
       cloudSha: '',
       showTokenPanel: false,
-      tokenDraft: ''
+      tokenDraft: '',
+      view: 'quiz',
+      words: [],
+      wordState: {},
+      studyList: [],
+      studyPos: 0,
+      carryList: [],
+      round: 1,
+      flipped: false
     };
   },
   computed: {
@@ -581,6 +651,21 @@ const app = Vue.createApp({
         correct: correct,
         rate: answered ? Math.round(correct / answered * 100) : 0
       };
+    },
+    currentWord: function () {
+      const key = this.studyList[this.studyPos];
+      if (!key) return null;
+      return this.words.find(function (w) { return w.word === key; }) || null;
+    },
+    wordKnownCount: function () {
+      return Object.keys(this.wordState).filter(function (k) {
+        return this.wordState[k] === 'known';
+      }, this).length;
+    },
+    wordLeftCount: function () {
+      return this.words.filter(function (w) {
+        return this.wordState[w.word] !== 'known';
+      }, this).length;
     }
   },
   watch: {
@@ -619,6 +704,7 @@ const app = Vue.createApp({
         : 'text-slate-300 hover:bg-slate-700/60 border border-transparent';
     },
     selectCategory: function (cat) {
+      this.view = 'quiz';
       this.activeCategory = cat;
       this.cursor = 0;
     },
@@ -626,6 +712,52 @@ const app = Vue.createApp({
       this.modePinned = true;
       this.mode = m;
       this.cursor = 0;
+    },
+    setView: function (v) {
+      this.view = v;
+    },
+    startWords: function () {
+      this.studyList = this.words.filter(function (w) {
+        return this.wordState[w.word] !== 'known';
+      }, this).map(function (w) { return w.word; });
+      this.studyPos = 0;
+      this.carryList = [];
+      this.round = 1;
+      this.flipped = false;
+    },
+    flipWord: function () {
+      this.flipped = true;
+    },
+    answerWord: function (verdict) {
+      const key = this.studyList[this.studyPos];
+      if (!key) return;
+      this.wordState[key] = verdict;
+      saveJSON(KEYS.words, this.wordState);
+      if (verdict !== 'known') this.carryList.push(key);
+      this.studyPos++;
+      this.flipped = false;
+      if (this.studyPos >= this.studyList.length) {
+        if (this.carryList.length) {
+          this.studyList = this.carryList.slice();
+          this.carryList = [];
+          this.studyPos = 0;
+          this.round++;
+        } else {
+          this.studyList = [];
+          this.studyPos = 0;
+        }
+      }
+    },
+    resetWordState: function () {
+      if (confirm('确定清空单词学习记录、全部重新背吗？')) {
+        this.wordState = {};
+        saveJSON(KEYS.words, this.wordState);
+        this.studyList = [];
+        this.studyPos = 0;
+        this.carryList = [];
+        this.round = 1;
+        this.flipped = false;
+      }
     },
     prev: function () {
       if (this.cursor > 0) this.cursor--;
@@ -889,6 +1021,7 @@ const app = Vue.createApp({
       }
       this.progress = loadJSON(KEYS.progress, {});
       this.wrong = loadJSON(KEYS.wrong, {});
+      this.wordState = loadJSON(KEYS.words, {});
       this.syncToken = loadJSON(KEYS.token, '');
       if (this.syncToken) this.setSync('idle', '等待同步');
       else this.setSync('off', '未配置云同步');
@@ -911,6 +1044,16 @@ const app = Vue.createApp({
             }
           });
         });
+
+      fetch('./words.json')
+        .then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.json();
+        })
+        .then(function (data) {
+          self.words = data.words || [];
+        })
+        .catch(function () { /* 单词本加载失败不影响刷题 */ });
     }
   },
   mounted: function () {

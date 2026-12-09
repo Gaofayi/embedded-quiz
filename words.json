@@ -1,0 +1,939 @@
+{
+  "meta": {
+    "version": "1.0.0",
+    "title": "嵌入式英语单词",
+    "updatedAt": "2026-12-09"
+  },
+  "words": [
+    {
+      "word": "ADC",
+      "pos": "缩写",
+      "full": "Analog-to-Digital Converter",
+      "zh": "模数转换器",
+      "group": "abbr"
+    },
+    {
+      "word": "DAC",
+      "pos": "缩写",
+      "full": "Digital-to-Analog Converter",
+      "zh": "数模转换器",
+      "group": "abbr"
+    },
+    {
+      "word": "DMA",
+      "pos": "缩写",
+      "full": "Direct Memory Access",
+      "zh": "直接存储器访问",
+      "group": "abbr"
+    },
+    {
+      "word": "GPIO",
+      "pos": "缩写",
+      "full": "General Purpose Input/Output",
+      "zh": "通用输入输出",
+      "group": "abbr"
+    },
+    {
+      "word": "UART",
+      "pos": "缩写",
+      "full": "Universal Asynchronous Receiver/Transmitter",
+      "zh": "通用异步收发器",
+      "group": "abbr"
+    },
+    {
+      "word": "USART",
+      "pos": "缩写",
+      "full": "Universal Synchronous/Asynchronous Receiver/Transmitter",
+      "zh": "通用同步异步收发器",
+      "group": "abbr"
+    },
+    {
+      "word": "SPI",
+      "pos": "缩写",
+      "full": "Serial Peripheral Interface",
+      "zh": "串行外设接口",
+      "group": "abbr"
+    },
+    {
+      "word": "I2C",
+      "pos": "缩写",
+      "full": "Inter-Integrated Circuit",
+      "zh": "集成电路总线",
+      "group": "abbr"
+    },
+    {
+      "word": "I2S",
+      "pos": "缩写",
+      "full": "Inter-IC Sound",
+      "zh": "集成电路内置音频总线",
+      "group": "abbr"
+    },
+    {
+      "word": "PLL",
+      "pos": "缩写",
+      "full": "Phase Locked Loop",
+      "zh": "锁相环",
+      "group": "abbr"
+    },
+    {
+      "word": "RTC",
+      "pos": "缩写",
+      "full": "Real-Time Clock",
+      "zh": "实时时钟",
+      "group": "abbr"
+    },
+    {
+      "word": "USB",
+      "pos": "缩写",
+      "full": "Universal Serial Bus",
+      "zh": "通用串行总线",
+      "group": "abbr"
+    },
+    {
+      "word": "CAN",
+      "pos": "缩写",
+      "full": "Controller Area Network",
+      "zh": "控制器局域网",
+      "group": "abbr"
+    },
+    {
+      "word": "PWM",
+      "pos": "缩写",
+      "full": "Pulse Width Modulation",
+      "zh": "脉冲宽度调制",
+      "group": "abbr"
+    },
+    {
+      "word": "MCU",
+      "pos": "缩写",
+      "full": "Microcontroller Unit",
+      "zh": "微控制器",
+      "group": "abbr"
+    },
+    {
+      "word": "CPU",
+      "pos": "缩写",
+      "full": "Central Processing Unit",
+      "zh": "中央处理器",
+      "group": "abbr"
+    },
+    {
+      "word": "FPU",
+      "pos": "缩写",
+      "full": "Floating Point Unit",
+      "zh": "浮点运算单元",
+      "group": "abbr"
+    },
+    {
+      "word": "MPU",
+      "pos": "缩写",
+      "full": "Memory Protection Unit",
+      "zh": "存储器保护单元",
+      "group": "abbr"
+    },
+    {
+      "word": "NVIC",
+      "pos": "缩写",
+      "full": "Nested Vectored Interrupt Controller",
+      "zh": "嵌套向量中断控制器",
+      "group": "abbr"
+    },
+    {
+      "word": "EXTI",
+      "pos": "缩写",
+      "full": "External Interrupt/Event Controller",
+      "zh": "外部中断/事件控制器",
+      "group": "abbr"
+    },
+    {
+      "word": "FSMC",
+      "pos": "缩写",
+      "full": "Flexible Static Memory Controller",
+      "zh": "灵活静态存储控制器",
+      "group": "abbr"
+    },
+    {
+      "word": "OTG",
+      "pos": "缩写",
+      "full": "On-The-Go",
+      "zh": "在线直连（USB 两用）",
+      "group": "abbr"
+    },
+    {
+      "word": "CRC",
+      "pos": "缩写",
+      "full": "Cyclic Redundancy Check",
+      "zh": "循环冗余校验",
+      "group": "abbr"
+    },
+    {
+      "word": "LDO",
+      "pos": "缩写",
+      "full": "Low Dropout Regulator",
+      "zh": "低压差线性稳压器",
+      "group": "abbr"
+    },
+    {
+      "word": "SWD",
+      "pos": "缩写",
+      "full": "Serial Wire Debug",
+      "zh": "串行线调试",
+      "group": "abbr"
+    },
+    {
+      "word": "JTAG",
+      "pos": "缩写",
+      "full": "Joint Test Action Group",
+      "zh": "联合测试工作组（调试接口）",
+      "group": "abbr"
+    },
+    {
+      "word": "ISR",
+      "pos": "缩写",
+      "full": "Interrupt Service Routine",
+      "zh": "中断服务程序",
+      "group": "abbr"
+    },
+    {
+      "word": "IRQ",
+      "pos": "缩写",
+      "full": "Interrupt Request",
+      "zh": "中断请求",
+      "group": "abbr"
+    },
+    {
+      "word": "RTOS",
+      "pos": "缩写",
+      "full": "Real-Time Operating System",
+      "zh": "实时操作系统",
+      "group": "abbr"
+    },
+    {
+      "word": "HAL",
+      "pos": "缩写",
+      "full": "Hardware Abstraction Layer",
+      "zh": "硬件抽象层",
+      "group": "abbr"
+    },
+    {
+      "word": "pin",
+      "pos": "n.",
+      "zh": "引脚",
+      "group": "core"
+    },
+    {
+      "word": "clock",
+      "pos": "n.",
+      "zh": "时钟",
+      "group": "core"
+    },
+    {
+      "word": "reset",
+      "pos": "n./v.",
+      "zh": "复位；重置",
+      "group": "core"
+    },
+    {
+      "word": "voltage",
+      "pos": "n.",
+      "zh": "电压",
+      "group": "core"
+    },
+    {
+      "word": "current",
+      "pos": "n.",
+      "zh": "电流",
+      "group": "core"
+    },
+    {
+      "word": "power",
+      "pos": "n.",
+      "zh": "电源；功率",
+      "group": "core"
+    },
+    {
+      "word": "frequency",
+      "pos": "n.",
+      "zh": "频率",
+      "group": "core"
+    },
+    {
+      "word": "signal",
+      "pos": "n.",
+      "zh": "信号",
+      "group": "core"
+    },
+    {
+      "word": "circuit",
+      "pos": "n.",
+      "zh": "电路",
+      "group": "core"
+    },
+    {
+      "word": "ground",
+      "pos": "n.",
+      "zh": "地；接地",
+      "group": "core"
+    },
+    {
+      "word": "resistor",
+      "pos": "n.",
+      "zh": "电阻（器）",
+      "group": "core"
+    },
+    {
+      "word": "capacitor",
+      "pos": "n.",
+      "zh": "电容（器）",
+      "group": "core"
+    },
+    {
+      "word": "oscillator",
+      "pos": "n.",
+      "zh": "振荡器",
+      "group": "core"
+    },
+    {
+      "word": "crystal",
+      "pos": "n.",
+      "zh": "晶体；晶振",
+      "group": "core"
+    },
+    {
+      "word": "regulator",
+      "pos": "n.",
+      "zh": "稳压器",
+      "group": "core"
+    },
+    {
+      "word": "supply",
+      "pos": "n./v.",
+      "zh": "供电；电源",
+      "group": "core"
+    },
+    {
+      "word": "battery",
+      "pos": "n.",
+      "zh": "电池",
+      "group": "core"
+    },
+    {
+      "word": "analog",
+      "pos": "adj./n.",
+      "zh": "模拟（的）",
+      "group": "core"
+    },
+    {
+      "word": "digital",
+      "pos": "adj./n.",
+      "zh": "数字（的）",
+      "group": "core"
+    },
+    {
+      "word": "electrical",
+      "pos": "adj.",
+      "zh": "电气的",
+      "group": "core"
+    },
+    {
+      "word": "electronic",
+      "pos": "adj.",
+      "zh": "电子的",
+      "group": "core"
+    },
+    {
+      "word": "polarity",
+      "pos": "n.",
+      "zh": "极性",
+      "group": "core"
+    },
+    {
+      "word": "pulse",
+      "pos": "n.",
+      "zh": "脉冲",
+      "group": "core"
+    },
+    {
+      "word": "edge",
+      "pos": "n.",
+      "zh": "边沿",
+      "group": "core"
+    },
+    {
+      "word": "level",
+      "pos": "n.",
+      "zh": "电平；水平",
+      "group": "core"
+    },
+    {
+      "word": "timing",
+      "pos": "n.",
+      "zh": "时序；定时",
+      "group": "core"
+    },
+    {
+      "word": "delay",
+      "pos": "n./v.",
+      "zh": "延时；延迟",
+      "group": "core"
+    },
+    {
+      "word": "cycle",
+      "pos": "n.",
+      "zh": "周期；循环",
+      "group": "core"
+    },
+    {
+      "word": "period",
+      "pos": "n.",
+      "zh": "周期",
+      "group": "core"
+    },
+    {
+      "word": "calibration",
+      "pos": "n.",
+      "zh": "校准",
+      "group": "core"
+    },
+    {
+      "word": "memory",
+      "pos": "n.",
+      "zh": "存储器；内存",
+      "group": "core"
+    },
+    {
+      "word": "register",
+      "pos": "n.",
+      "zh": "寄存器",
+      "group": "core"
+    },
+    {
+      "word": "bit",
+      "pos": "n.",
+      "zh": "位",
+      "group": "core"
+    },
+    {
+      "word": "byte",
+      "pos": "n.",
+      "zh": "字节",
+      "group": "core"
+    },
+    {
+      "word": "address",
+      "pos": "n.",
+      "zh": "地址",
+      "group": "core"
+    },
+    {
+      "word": "flash",
+      "pos": "n.",
+      "zh": "闪存",
+      "group": "core"
+    },
+    {
+      "word": "sector",
+      "pos": "n.",
+      "zh": "扇区",
+      "group": "core"
+    },
+    {
+      "word": "segment",
+      "pos": "n.",
+      "zh": "段",
+      "group": "core"
+    },
+    {
+      "word": "buffer",
+      "pos": "n.",
+      "zh": "缓冲区",
+      "group": "core"
+    },
+    {
+      "word": "stack",
+      "pos": "n.",
+      "zh": "栈",
+      "group": "core"
+    },
+    {
+      "word": "heap",
+      "pos": "n.",
+      "zh": "堆",
+      "group": "core"
+    },
+    {
+      "word": "cache",
+      "pos": "n.",
+      "zh": "高速缓存",
+      "group": "core"
+    },
+    {
+      "word": "density",
+      "pos": "n.",
+      "zh": "密度",
+      "group": "core"
+    },
+    {
+      "word": "threshold",
+      "pos": "n.",
+      "zh": "阈值",
+      "group": "core"
+    },
+    {
+      "word": "sample",
+      "pos": "n./v.",
+      "zh": "样本；采样",
+      "group": "core"
+    },
+    {
+      "word": "data",
+      "pos": "n.",
+      "zh": "数据",
+      "group": "core"
+    },
+    {
+      "word": "variable",
+      "pos": "n.",
+      "zh": "变量",
+      "group": "core"
+    },
+    {
+      "word": "constant",
+      "pos": "n.",
+      "zh": "常量",
+      "group": "core"
+    },
+    {
+      "word": "pointer",
+      "pos": "n.",
+      "zh": "指针",
+      "group": "core"
+    },
+    {
+      "word": "function",
+      "pos": "n.",
+      "zh": "函数；功能",
+      "group": "core"
+    },
+    {
+      "word": "parameter",
+      "pos": "n.",
+      "zh": "参数",
+      "group": "core"
+    },
+    {
+      "word": "array",
+      "pos": "n.",
+      "zh": "数组",
+      "group": "core"
+    },
+    {
+      "word": "structure",
+      "pos": "n.",
+      "zh": "结构体；结构",
+      "group": "core"
+    },
+    {
+      "word": "keyword",
+      "pos": "n.",
+      "zh": "关键字",
+      "group": "core"
+    },
+    {
+      "word": "compile",
+      "pos": "v.",
+      "zh": "编译",
+      "group": "core"
+    },
+    {
+      "word": "link",
+      "pos": "v.",
+      "zh": "链接",
+      "group": "core"
+    },
+    {
+      "word": "assemble",
+      "pos": "v.",
+      "zh": "汇编",
+      "group": "core"
+    },
+    {
+      "word": "initialize",
+      "pos": "v.",
+      "zh": "初始化",
+      "group": "core"
+    },
+    {
+      "word": "configure",
+      "pos": "v.",
+      "zh": "配置",
+      "group": "core"
+    },
+    {
+      "word": "enable",
+      "pos": "v.",
+      "zh": "使能",
+      "group": "core"
+    },
+    {
+      "word": "disable",
+      "pos": "v.",
+      "zh": "禁用；关闭",
+      "group": "core"
+    },
+    {
+      "word": "mask",
+      "pos": "n./v.",
+      "zh": "掩码；屏蔽",
+      "group": "core"
+    },
+    {
+      "word": "trigger",
+      "pos": "v./n.",
+      "zh": "触发；触发器",
+      "group": "core"
+    },
+    {
+      "word": "declare",
+      "pos": "v.",
+      "zh": "声明",
+      "group": "core"
+    },
+    {
+      "word": "assign",
+      "pos": "v.",
+      "zh": "赋值；分配",
+      "group": "core"
+    },
+    {
+      "word": "loop",
+      "pos": "n.",
+      "zh": "循环",
+      "group": "core"
+    },
+    {
+      "word": "return",
+      "pos": "v.",
+      "zh": "返回",
+      "group": "core"
+    },
+    {
+      "word": "handler",
+      "pos": "n.",
+      "zh": "处理函数",
+      "group": "core"
+    },
+    {
+      "word": "callback",
+      "pos": "n.",
+      "zh": "回调",
+      "group": "core"
+    },
+    {
+      "word": "firmware",
+      "pos": "n.",
+      "zh": "固件",
+      "group": "core"
+    },
+    {
+      "word": "driver",
+      "pos": "n.",
+      "zh": "驱动",
+      "group": "core"
+    },
+    {
+      "word": "debug",
+      "pos": "v./n.",
+      "zh": "调试",
+      "group": "core"
+    },
+    {
+      "word": "nested",
+      "pos": "adj.",
+      "zh": "嵌套的",
+      "group": "core"
+    },
+    {
+      "word": "volatile",
+      "pos": "adj.",
+      "zh": "易变的",
+      "group": "core"
+    },
+    {
+      "word": "overflow",
+      "pos": "n./v.",
+      "zh": "溢出",
+      "group": "core"
+    },
+    {
+      "word": "conversion",
+      "pos": "n.",
+      "zh": "转换",
+      "group": "core"
+    },
+    {
+      "word": "consume",
+      "pos": "v.",
+      "zh": "消耗",
+      "group": "core"
+    },
+    {
+      "word": "default",
+      "pos": "n./adj.",
+      "zh": "默认（值）",
+      "group": "core"
+    },
+    {
+      "word": "reserved",
+      "pos": "adj.",
+      "zh": "保留的",
+      "group": "core"
+    },
+    {
+      "word": "flag",
+      "pos": "n.",
+      "zh": "标志",
+      "group": "core"
+    },
+    {
+      "word": "peripheral",
+      "pos": "n.",
+      "zh": "外设",
+      "group": "core"
+    },
+    {
+      "word": "interrupt",
+      "pos": "n.",
+      "zh": "中断",
+      "group": "core"
+    },
+    {
+      "word": "priority",
+      "pos": "n.",
+      "zh": "优先级",
+      "group": "core"
+    },
+    {
+      "word": "mode",
+      "pos": "n.",
+      "zh": "模式",
+      "group": "core"
+    },
+    {
+      "word": "channel",
+      "pos": "n.",
+      "zh": "通道",
+      "group": "core"
+    },
+    {
+      "word": "port",
+      "pos": "n.",
+      "zh": "端口",
+      "group": "core"
+    },
+    {
+      "word": "interface",
+      "pos": "n.",
+      "zh": "接口",
+      "group": "core"
+    },
+    {
+      "word": "protocol",
+      "pos": "n.",
+      "zh": "协议",
+      "group": "core"
+    },
+    {
+      "word": "controller",
+      "pos": "n.",
+      "zh": "控制器",
+      "group": "core"
+    },
+    {
+      "word": "device",
+      "pos": "n.",
+      "zh": "器件；设备",
+      "group": "core"
+    },
+    {
+      "word": "event",
+      "pos": "n.",
+      "zh": "事件",
+      "group": "core"
+    },
+    {
+      "word": "status",
+      "pos": "n.",
+      "zh": "状态",
+      "group": "core"
+    },
+    {
+      "word": "error",
+      "pos": "n.",
+      "zh": "错误",
+      "group": "core"
+    },
+    {
+      "word": "fault",
+      "pos": "n.",
+      "zh": "故障",
+      "group": "core"
+    },
+    {
+      "word": "timeout",
+      "pos": "n.",
+      "zh": "超时",
+      "group": "core"
+    },
+    {
+      "word": "task",
+      "pos": "n.",
+      "zh": "任务",
+      "group": "core"
+    },
+    {
+      "word": "schedule",
+      "pos": "v.",
+      "zh": "调度",
+      "group": "core"
+    },
+    {
+      "word": "thread",
+      "pos": "n.",
+      "zh": "线程",
+      "group": "core"
+    },
+    {
+      "word": "semaphore",
+      "pos": "n.",
+      "zh": "信号量",
+      "group": "core"
+    },
+    {
+      "word": "mutex",
+      "pos": "n.",
+      "zh": "互斥锁",
+      "group": "core"
+    },
+    {
+      "word": "queue",
+      "pos": "n.",
+      "zh": "队列",
+      "group": "core"
+    },
+    {
+      "word": "transmit",
+      "pos": "v.",
+      "zh": "发送；传输",
+      "group": "core"
+    },
+    {
+      "word": "receive",
+      "pos": "v.",
+      "zh": "接收",
+      "group": "core"
+    },
+    {
+      "word": "baud",
+      "pos": "n.",
+      "zh": "波特率",
+      "group": "core"
+    },
+    {
+      "word": "input",
+      "pos": "n.",
+      "zh": "输入",
+      "group": "core"
+    },
+    {
+      "word": "output",
+      "pos": "n.",
+      "zh": "输出",
+      "group": "core"
+    },
+    {
+      "word": "internal",
+      "pos": "adj.",
+      "zh": "内部的",
+      "group": "core"
+    },
+    {
+      "word": "external",
+      "pos": "adj.",
+      "zh": "外部的",
+      "group": "core"
+    },
+    {
+      "word": "high",
+      "pos": "adj.",
+      "zh": "高（电平）",
+      "group": "core"
+    },
+    {
+      "word": "low",
+      "pos": "adj.",
+      "zh": "低（电平）",
+      "group": "core"
+    },
+    {
+      "word": "active",
+      "pos": "adj.",
+      "zh": "有效的；活动的",
+      "group": "core"
+    },
+    {
+      "word": "idle",
+      "pos": "adj.",
+      "zh": "空闲的",
+      "group": "core"
+    },
+    {
+      "word": "valid",
+      "pos": "adj.",
+      "zh": "有效的",
+      "group": "core"
+    },
+    {
+      "word": "invalid",
+      "pos": "adj.",
+      "zh": "无效的",
+      "group": "core"
+    },
+    {
+      "word": "pending",
+      "pos": "adj.",
+      "zh": "挂起的；待处理的",
+      "group": "core"
+    },
+    {
+      "word": "maximum",
+      "pos": "adj./n.",
+      "zh": "最大（值）的",
+      "group": "core"
+    },
+    {
+      "word": "minimum",
+      "pos": "adj./n.",
+      "zh": "最小（值）的",
+      "group": "core"
+    },
+    {
+      "word": "application",
+      "pos": "n.",
+      "zh": "应用",
+      "group": "core"
+    },
+    {
+      "word": "embedded",
+      "pos": "adj.",
+      "zh": "嵌入式的",
+      "group": "core"
+    },
+    {
+      "word": "real-time",
+      "pos": "adj.",
+      "zh": "实时的",
+      "group": "core"
+    }
+  ]
+}
