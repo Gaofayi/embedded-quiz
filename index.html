@@ -733,6 +733,7 @@ const app = Vue.createApp({
       if (!key) return;
       this.wordState[key] = verdict;
       saveJSON(KEYS.words, this.wordState);
+      this.schedulePush();
       if (verdict !== 'known') this.carryList.push(key);
       this.studyPos++;
       this.flipped = false;
@@ -752,6 +753,7 @@ const app = Vue.createApp({
       if (confirm('确定清空单词学习记录、全部重新背吗？')) {
         this.wordState = {};
         saveJSON(KEYS.words, this.wordState);
+        this.schedulePush();
         this.studyList = [];
         this.studyPos = 0;
         this.carryList = [];
@@ -806,7 +808,8 @@ const app = Vue.createApp({
         version: 1,
         exportedAt: Date.now(),
         progress: this.progress,
-        wrong: this.wrong
+        wrong: this.wrong,
+        words: this.wordState
       };
       const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -842,7 +845,8 @@ const app = Vue.createApp({
           return;
         }
         const r = self.applyIncoming(incoming.progress, incoming.wrong || {});
-        alert('导入完成：新增 ' + r.added + ' 条，更新 ' + r.updated + ' 条，当前共记录 ' + Object.keys(self.progress).length + ' 题。');
+        self.mergeWords(incoming.words || {});
+        alert('导入完成：新增 ' + r.added + ' 条，更新 ' + r.updated + ' 条，当前共记录 ' + Object.keys(self.progress).length + ' 题，单词记录已合并。');
       };
       reader.readAsText(file);
       e.target.value = '';
@@ -881,6 +885,19 @@ const app = Vue.createApp({
       saveJSON(KEYS.wrong, this.wrong);
       if (this.cursor >= this.filteredQuestions.length) this.cursor = 0;
       return { added: added, updated: updated };
+    },
+    // 合并单词记录：掌握程度取高（unknown<vague<known），云端/文件共用
+    mergeWords: function (incoming) {
+      const rank = { unknown: 0, vague: 1, known: 2 };
+      const merged = Object.assign({}, this.wordState);
+      Object.keys(incoming).forEach(function (w) {
+        const theirs = incoming[w];
+        if (rank[theirs] == null) return;
+        const mine = merged[w];
+        if (!mine || rank[theirs] > rank[mine]) merged[w] = theirs;
+      });
+      this.wordState = merged;
+      saveJSON(KEYS.words, this.wordState);
     },
     // ---------- 云同步 ----------
     setSync: function (status, msg) {
@@ -922,6 +939,7 @@ const app = Vue.createApp({
         const cloud = JSON.parse(b64ToUtf8(r.data.content));
         self.cloudSha = r.data.sha;
         self.applyIncoming(cloud.progress || {}, cloud.wrong || {});
+        self.mergeWords(cloud.words || {});
         self.lastSyncAt = Date.now();
         self.setSync('synced', '已同步 ' + self.formatClock(self.lastSyncAt));
       }).catch(function () {
@@ -941,13 +959,15 @@ const app = Vue.createApp({
             const cloud = JSON.parse(b64ToUtf8(r.data.content));
             self.cloudSha = r.data.sha;
             self.applyIncoming(cloud.progress || {}, cloud.wrong || {});
+            self.mergeWords(cloud.words || {});
           }
           const payload = {
             app: 'embedded-quiz',
             version: 1,
             updatedAt: Date.now(),
             progress: self.progress,
-            wrong: self.wrong
+            wrong: self.wrong,
+            words: self.wordState
           };
           return self.githubRequest('PUT', {
             message: 'sync progress ' + new Date().toISOString(),
