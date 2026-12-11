@@ -149,6 +149,7 @@
           <span v-else-if="syncStatus === 'error'">☁ 同步失败，点击重试</span>
           <span v-else>☁ {{ syncMessage }}</span>
         </button>
+        <span class="text-[10px] text-slate-500 whitespace-nowrap">v{{ appVersion }} · {{ syncToken ? '令牌已配置' : '无令牌' }} · 本地{{ Object.keys(progress).length }}题</span>
         <div class="flex items-center gap-3">
           <button @click="exportData" class="text-xs text-slate-400 hover:text-indigo-300 underline underline-offset-2">
             导出进度
@@ -589,6 +590,7 @@ const app = Vue.createApp({
       pendingCursor: 0,
       progress: {},
       wrong: {},
+      appVersion: '1.3.0',
       syncToken: '',
       syncStatus: 'off',
       syncMessage: '',
