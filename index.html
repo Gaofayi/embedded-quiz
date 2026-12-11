@@ -910,14 +910,15 @@ const app = Vue.createApp({
       const pad = function (n) { return String(n).padStart(2, '0'); };
       return pad(d.getHours()) + ':' + pad(d.getMinutes());
     },
-    githubRequest: function (method, body) {
+    githubRequest: function (method, body, extra) {
       const opts = {
         method: method,
         headers: {
           Authorization: 'Bearer ' + this.syncToken,
           Accept: 'application/vnd.github+json',
           'X-GitHub-Api-Version': '2022-11-28'
-        }
+        },
+        keepalive: !!(extra && extra.keepalive)
       };
       if (body) {
         opts.headers['Content-Type'] = 'application/json';
@@ -946,14 +947,14 @@ const app = Vue.createApp({
         self.setSync('error', '网络异常，已使用本地进度');
       });
     },
-    pushToCloud: function () {
+    pushToCloud: function (keepalive) {
       const self = this;
       if (!this.syncToken) return Promise.resolve();
-      if (this._syncBusy) { this.schedulePush(); return Promise.resolve(); }
+      if (this._syncBusy) { if (!keepalive) this.schedulePush(); return Promise.resolve(); }
       this._syncBusy = true;
       this.setSync('pushing', '正在上传…');
       const attempt = function (retries) {
-        return self.githubRequest('GET').then(function (r) {
+        return self.githubRequest('GET', null, { keepalive: keepalive }).then(function (r) {
           if (r.status === 401) { self.setSync('error', '令牌无效或已过期'); return null; }
           if (r.ok) {
             const cloud = JSON.parse(b64ToUtf8(r.data.content));
@@ -973,7 +974,7 @@ const app = Vue.createApp({
             message: 'sync progress ' + new Date().toISOString(),
             content: utf8ToB64(JSON.stringify(payload)),
             sha: self.cloudSha
-          }).then(function (w) {
+          }, { keepalive: keepalive }).then(function (w) {
             if (w.status === 409 && retries > 0) { return attempt(retries - 1); }
             if (!w.ok) { self.setSync('error', '上传失败（' + w.status + '）'); return; }
             self.cloudSha = w.data.content.sha;
@@ -995,7 +996,17 @@ const app = Vue.createApp({
     manualSync: function () {
       if (!this.syncToken) { this.showTokenPanel = true; return; }
       if (this._syncBusy) return;
-      this.pushToCloud();
+      const self = this;
+      this.pullFromCloud().then(function () { self.pushToCloud(); });
+    },
+    // 切后台/关闭页面前兜底：取消防抖定时器，立即保活上传
+    flushBeforeHide: function () {
+      if (this._pushTimer) { clearTimeout(this._pushTimer); this._pushTimer = null; }
+      if (this.syncToken && !this._syncBusy) this.pushToCloud(true);
+    },
+    // 回到前台：自动拉取其他设备的新数据
+    pullOnVisible: function () {
+      if (this.syncToken && !this._syncBusy) this.pullFromCloud();
     },
     openTokenPanel: function () {
       this.tokenDraft = this.syncToken;
@@ -1078,6 +1089,12 @@ const app = Vue.createApp({
   },
   mounted: function () {
     this.init();
+    const self = this;
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') self.flushBeforeHide();
+      else if (document.visibilityState === 'visible') self.pullOnVisible();
+    });
+    window.addEventListener('pagehide', function () { self.flushBeforeHide(); });
   }
 });
 
