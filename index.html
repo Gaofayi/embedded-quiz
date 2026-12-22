@@ -593,7 +593,7 @@ const app = Vue.createApp({
       pendingCursor: 0,
       progress: {},
       wrong: {},
-      appVersion: '1.4.0',
+      appVersion: '1.4.1',
       syncToken: '',
       syncStatus: 'off',
       syncMessage: '',
@@ -851,6 +851,7 @@ const app = Vue.createApp({
         }
         const r = self.applyIncoming(incoming.progress, incoming.wrong || {});
         self.mergeWords(incoming.words || {});
+        self.schedulePush();
         alert('导入完成：新增 ' + r.added + ' 条，更新 ' + r.updated + ' 条，当前共记录 ' + Object.keys(self.progress).length + ' 题，单词记录已合并。');
       };
       reader.readAsText(file);
@@ -985,6 +986,7 @@ const app = Vue.createApp({
             if ((w.status === 409 || w.status === 422) && retries > 0) { self.cloudSha = ''; return attempt(retries - 1); }
             if (!w.ok) { self.setSync('error', '上传失败（' + w.status + '）'); return; }
             self.cloudSha = w.data.content.sha;
+            self._dirty = false;
             self.lastSyncAt = Date.now();
             self.setSync('synced', '已同步 ' + self.formatClock(self.lastSyncAt));
           });
@@ -992,13 +994,17 @@ const app = Vue.createApp({
       };
       return attempt(2).catch(function () {
         self.setSync('error', '网络异常，本地进度已保存');
-      }).then(function () { self._syncBusy = false; });
+      }).then(function () {
+        self._syncBusy = false;
+        if (self._needFlush) { self._needFlush = false; self.pushToCloud(true); }
+      });
     },
     schedulePush: function () {
       const self = this;
       if (!this.syncToken) return;
+      this._dirty = true;
       if (this._pushTimer) clearTimeout(this._pushTimer);
-      this._pushTimer = setTimeout(function () { self.pushToCloud(); }, 2500);
+      this._pushTimer = setTimeout(function () { self.pushToCloud(); }, 1500);
     },
     manualSync: function () {
       if (!this.syncToken) { this.showTokenPanel = true; return; }
@@ -1009,11 +1015,16 @@ const app = Vue.createApp({
     // 切后台/关闭页面前兜底：取消防抖定时器，立即保活上传
     flushBeforeHide: function () {
       if (this._pushTimer) { clearTimeout(this._pushTimer); this._pushTimer = null; }
-      if (this.syncToken && !this._syncBusy) this.pushToCloud(true);
+      if (!this.syncToken) return;
+      if (this._syncBusy) { this._needFlush = true; return; }
+      this.pushToCloud(true);
     },
     // 回到前台：自动拉取其他设备的新数据
     pullOnVisible: function () {
-      if (this.syncToken && !this._syncBusy) this.pullFromCloud();
+      if (!this.syncToken || this._syncBusy) return;
+      const self = this;
+      if (this._dirty) this.pushToCloud().then(function () { self.pullFromCloud(); });
+      else this.pullFromCloud();
     },
     openTokenPanel: function () {
       this.tokenDraft = this.syncToken;
@@ -1102,6 +1113,12 @@ const app = Vue.createApp({
       else if (document.visibilityState === 'visible') self.pullOnVisible();
     });
     window.addEventListener('pagehide', function () { self.flushBeforeHide(); });
+    // 前台心跳：亮屏期间每 10 秒检查未推送的更改，保证切走前数据已落地
+    this._heartbeat = setInterval(function () {
+      if (document.visibilityState === 'visible' && self.syncToken && self._dirty && !self._syncBusy) {
+        self.pushToCloud();
+      }
+    }, 10000);
   }
 });
 
