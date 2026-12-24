@@ -146,10 +146,10 @@
           class="px-3 py-1.5 rounded-lg border text-xs bg-slate-800 whitespace-nowrap">
           <span v-if="syncStatus === 'off'">☁ 配置云同步</span>
           <span v-else-if="syncStatus === 'pulling' || syncStatus === 'pushing'">☁ 同步中…</span>
-          <span v-else-if="syncStatus === 'error'">☁ 同步失败，点击重试</span>
+          <span v-else-if="syncStatus === 'error'">☁ {{ syncMessage || '同步失败，点击重试' }}</span>
           <span v-else>☁ {{ syncMessage }}</span>
         </button>
-        <span class="text-[10px] text-slate-500 whitespace-nowrap">v{{ appVersion }} · {{ syncToken ? '令牌已配置' : '无令牌' }} · 本地{{ Object.keys(progress).length }}题</span>
+        <button @click="openTokenPanel" class="text-[10px] text-slate-500 hover:text-indigo-300 underline decoration-dotted underline-offset-2 whitespace-nowrap">v{{ appVersion }} · {{ syncToken ? '令牌已配置' : '无令牌' }} · 本地{{ Object.keys(progress).length }}题</button>
         <div class="flex items-center gap-3">
           <button @click="exportData" class="text-xs text-slate-400 hover:text-indigo-300 underline underline-offset-2">
             导出进度
@@ -337,6 +337,22 @@ function loadJSON(key, fallback) {
 
 function saveJSON(key, value) {
   localStorage.setItem(key, JSON.stringify(value));
+}
+
+function loadToken() {
+  try {
+    const raw = localStorage.getItem(KEYS.token);
+    if (!raw) return '';
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (trimmed[0] === '"' && trimmed[trimmed.length - 1] === '"') {
+      const parsed = JSON.parse(trimmed);
+      return typeof parsed === 'string' ? parsed.trim() : '';
+    }
+    return trimmed;
+  } catch (e) {
+    return '';
+  }
 }
 
 function normalizeText(s) {
@@ -593,7 +609,7 @@ const app = Vue.createApp({
       pendingCursor: 0,
       progress: {},
       wrong: {},
-      appVersion: '1.4.1',
+      appVersion: '1.4.2',
       syncToken: '',
       syncStatus: 'off',
       syncMessage: '',
@@ -920,14 +936,16 @@ const app = Vue.createApp({
       let url = contentsUrl();
       const opts = {
         method: method,
+        cache: 'no-store',
         headers: { Accept: 'application/json' },
         keepalive: !!(extra && extra.keepalive)
       };
       if (method === 'GET') {
-        url += '?access_token=' + encodeURIComponent(this.syncToken);
+        url += '?access_token=' + encodeURIComponent(this.syncToken) + '&_t=' + Date.now();
       } else {
         opts.headers['Content-Type'] = 'application/json';
         opts.body = JSON.stringify(Object.assign({ access_token: this.syncToken }, body || {}));
+        if (opts.keepalive && opts.body.length > 55000) opts.keepalive = false;
       }
       return fetch(url, opts).then(function (res) {
         const wrap = function (data) { return { ok: res.ok, status: res.status, data: data }; };
@@ -938,17 +956,23 @@ const app = Vue.createApp({
       const self = this;
       this.setSync('pulling', '正在拉取云端进度…');
       return this.giteeRequest('GET').then(function (r) {
-        if (r.status === 401) { self.setSync('error', '令牌无效或已过期，请重新配置'); return; }
-        if (r.status === 404) { self.cloudSha = ''; self.setSync('idle', '等待同步'); return; }
-        if (!r.ok) { self.setSync('error', '拉取失败（' + r.status + '）'); return; }
+        if (r.status === 401) { self.setSync('error', '令牌无效或已过期'); return false; }
+        if (r.status === 404 || (r.ok && (!r.data || !r.data.content))) {
+          self.cloudSha = '';
+          self.setSync('idle', '等待同步');
+          return true;
+        }
+        if (!r.ok) { self.setSync('error', '拉取失败（' + r.status + '）'); return false; }
         const cloud = JSON.parse(b64ToUtf8(r.data.content));
         self.cloudSha = r.data.sha;
         self.applyIncoming(cloud.progress || {}, cloud.wrong || {});
         self.mergeWords(cloud.words || {});
         self.lastSyncAt = Date.now();
         self.setSync('synced', '已同步 ' + self.formatClock(self.lastSyncAt));
+        return true;
       }).catch(function () {
         self.setSync('error', '网络异常，已使用本地进度');
+        return false;
       });
     },
     pushToCloud: function (keepalive) {
@@ -960,13 +984,16 @@ const app = Vue.createApp({
       const attempt = function (retries) {
         return self.giteeRequest('GET', null, { keepalive: keepalive }).then(function (r) {
           if (r.status === 401) { self.setSync('error', '令牌无效或已过期'); return null; }
-          if (r.status === 404) {
+          if (r.status === 404 || (r.ok && (!r.data || !r.data.content))) {
             self.cloudSha = '';
           } else if (r.ok) {
             const cloud = JSON.parse(b64ToUtf8(r.data.content));
             self.cloudSha = r.data.sha;
             self.applyIncoming(cloud.progress || {}, cloud.wrong || {});
             self.mergeWords(cloud.words || {});
+          } else {
+            self.setSync('error', '拉取失败（' + r.status + '）');
+            return null;
           }
           const payload = {
             app: 'embedded-quiz',
@@ -1010,7 +1037,7 @@ const app = Vue.createApp({
       if (!this.syncToken) { this.showTokenPanel = true; return; }
       if (this._syncBusy) return;
       const self = this;
-      this.pullFromCloud().then(function () { self.pushToCloud(); });
+      this.pullFromCloud().then(function (ok) { if (ok) self.pushToCloud(); });
     },
     // 切后台/关闭页面前兜底：取消防抖定时器，立即保活上传
     flushBeforeHide: function () {
@@ -1035,9 +1062,9 @@ const app = Vue.createApp({
       if (!t) { alert('请粘贴访问令牌'); return; }
       const self = this;
       this.syncToken = t;
-      localStorage.setItem(KEYS.token, t);
+      saveJSON(KEYS.token, t);
       this.showTokenPanel = false;
-      this.pullFromCloud().then(function () { self.schedulePush(); });
+      this.pullFromCloud().then(function (ok) { if (ok) self.pushToCloud(); });
     },
     clearTokenConfig: function () {
       this.syncToken = '';
@@ -1071,7 +1098,8 @@ const app = Vue.createApp({
       this.progress = loadJSON(KEYS.progress, {});
       this.wrong = loadJSON(KEYS.wrong, {});
       this.wordState = loadJSON(KEYS.words, {});
-      this.syncToken = loadJSON(KEYS.token, '');
+      this.syncToken = loadToken();
+      if (this.syncToken) saveJSON(KEYS.token, this.syncToken);
       if (this.syncToken) this.setSync('idle', '等待同步');
       else this.setSync('off', '未配置云同步');
 
