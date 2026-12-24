@@ -1,598 +1,997 @@
 window.QUESTION_DATA = {
   "meta": {
-    "version": "1.4.0",
-    "title": "嵌入式/Linux驱动刷题册",
-    "updatedAt": "2026-12-15"
+    "version": "2.0.0",
+    "title": "嵌入式/Linux驱动刷题册 v2.0",
+    "updatedAt": "2026-12-25",
+    "categories": [
+      "C语言核心",
+      "单片机与STM32/RTOS",
+      "通信协议与总线"
+    ]
   },
   "categories": [
-    "C语言",
-    "C++",
-    "操作系统",
-    "Linux",
-    "Linux驱动",
-    "单片机",
-    "单板硬件",
-    "网络",
-    "算法"
+    "C语言核心",
+    "单片机与STM32/RTOS",
+    "通信协议与总线"
   ],
   "questions": [
     {
-      "id": "c-001",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "指针",
-        "const"
-      ],
-      "question": "对于声明 `int *const p;`，下列说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "`p` 和它指向的数据都不可修改"
-        },
-        {
-          "key": "B",
-          "text": "`p` 指向的 `int` 数据是常量，不能通过 `p` 修改数据，但 `p` 可以改指向"
-        },
-        {
-          "key": "C",
-          "text": "该声明语法错误，编译不通过"
-        },
-        {
-          "key": "D",
-          "text": "`p` 本身是常量指针，不能再指向别的变量，但可以修改它所指向的数据"
-        }
-      ],
-      "answer": "D",
-      "explanation": "const 修饰的是紧跟其后的 `*p` 还是 `p`，决定了谁不可改：\n\n```c\nint a = 10, b = 20;\nint *const p = &a;   // const 修饰 p：指针本身只读\n*p = 30;             // OK：可以修改指向的内容\n// p = &b;           // 编译报错：assignment of read-only variable 'p'\n```\n\n对比记忆：`const int *p` 是「指向常量的指针」，`int *const p` 是「常量指针」。\n\n指针本质就是一个存放地址的变量，`*p = 30` 编译后在 ARM 上大致对应：\n\n```asm\nLDR R0, =p      ; R0 取出 p 中存放的地址\nMOV R1, #30\nSTR R1, [R0]    ; 寄存器间接寻址：把 30 写入该地址\n```"
-    },
-    {
-      "id": "ld-001",
-      "category": "Linux驱动",
-      "type": "multiple",
-      "difficulty": 3,
-      "tags": [
-        "中断上下文",
-        "睡眠",
-        "自旋锁"
-      ],
-      "question": "在硬中断处理函数（hardirq 上下文）中，下列哪些操作是**不允许**的？",
-      "options": [
-        {
-          "key": "A",
-          "text": "调用 `schedule()` 主动让出 CPU"
-        },
-        {
-          "key": "B",
-          "text": "调用 `kmalloc(..., GFP_KERNEL)` 分配内存"
-        },
-        {
-          "key": "C",
-          "text": "使用 `mutex_lock()` 获取互斥锁"
-        },
-        {
-          "key": "D",
-          "text": "通过 `readl()` / `writel()` 读写外设寄存器"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C"
-      ],
-      "explanation": "硬中断上下文没有进程实体，**任何可能导致睡眠/调度的操作都是非法的**，一睡就没人能把它唤醒。\n\n- A 错：`GFP_KERNEL` 内存不足时会回收、睡眠；中断里只能用 `GFP_ATOMIC`。\n- B 错：不能主动调度，中断只能尽快执行完返回。\n- C 对：读写 MMIO 寄存器是中断处理的常规操作，不睡眠。\n- D 错：`mutex` 竞争时会睡眠；中断里保护临界区只能用自旋锁：\n\n```c\n// 中断上下文正确写法：自旋锁，绝不睡眠\nspin_lock(&dev->lock);\nwritel(val, dev->base + REG_DATA);\nspin_unlock(&dev->lock);\n```\n\n记忆口诀：中断上下文「不调度、不睡眠、不拿 mutex」，耗时工作往后丢给 tasklet / 软中断 / threaded IRQ。"
-    },
-    {
-      "id": "ld-002",
-      "category": "Linux驱动",
-      "type": "text",
-      "difficulty": 1,
-      "tags": [
-        "设备树",
-        "platform驱动",
-        "匹配"
-      ],
-      "question": "设备树节点中，用于与 platform 驱动进行匹配的字符串属性名是什么？",
-      "options": null,
-      "answer": [
-        "compatible"
-      ],
-      "explanation": "设备树靠节点的 `compatible` 属性存放「厂商,设备名」形式的匹配串，驱动里用 `of_match_table` 对应：\n\n```dts\n&usart1 {\n    compatible = \"st,stm32-uart\";   // 就是这个属性\n    reg = <0x40011000 0x400>;\n    interrupts = <37>;\n    status = \"okay\";\n};\n```\n\n```c\nstatic const struct of_device_id stm32_uart_of_match[] = {\n    { .compatible = \"st,stm32-uart\" },\n    { /* sentinel */ }\n};\n\nstatic struct platform_driver stm32_uart_driver = {\n    .probe  = stm32_uart_probe,\n    .driver = {\n        .name = \"stm32-uart\",\n        .of_match_table = stm32_uart_of_match,\n    },\n};\nmodule_platform_driver(stm32_uart_driver);\n```\n\n匹配流程：内核展开设备树 → 生成 platform_device → bus 层比对两边的 `compatible` → 命中则调用驱动的 `probe()`。"
-    },
-    {
-      "id": "kw-001",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "continue",
-        "循环"
-      ],
-      "question": "在 STM32 项目中遍历一个 128 点采样数组，遇到超出量程的异常点时只想跳过该点、继续处理后面的采样，应该用哪个关键字？",
-      "options": [
-        {
-          "key": "A",
-          "text": "break"
-        },
-        {
-          "key": "B",
-          "text": "continue"
-        },
-        {
-          "key": "C",
-          "text": "return"
-        },
-        {
-          "key": "D",
-          "text": "goto"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**continue** 只结束本次循环体中剩余语句，立即进入下一次循环条件判定，后面的采样继续处理。\n\n- break：直接跳出整个循环，后面的点不再处理\n- return：整个函数退出\n\n**陷阱**：嵌套循环里 continue 和 break 都只作用于最近的那一层循环，想跨层控制需要额外的标志位。"
-    },
-    {
-      "id": "kw-002",
-      "category": "C语言",
-      "type": "multiple",
-      "difficulty": 2,
-      "tags": [
-        "break",
-        "switch",
-        "作用域"
-      ],
-      "question": "关于 break 的作用范围，下列说法正确的有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "一个 break 可以直接跳出多层嵌套循环"
-        },
-        {
-          "key": "B",
-          "text": "嵌套循环中 break 只跳出最近的一层循环"
-        },
-        {
-          "key": "C",
-          "text": "只能用在循环语句和 switch-case 语句中"
-        },
-        {
-          "key": "D",
-          "text": "for 循环内 switch 里的 break 只跳出 switch，不影响 for"
-        }
-      ],
-      "answer": [
-        "B",
-        "C",
-        "D"
-      ],
-      "explanation": "break 没有「跳多层」的能力，D 错。\n\n多层嵌套想一次性退出，常见两种写法：\n\n```c\n// 1. 标志位\nint done = 0;\nfor (int i = 0; i < N && !done; i++)\n    for (int j = 0; j < N; j++)\n        if (target) { done = 1; break; }\n\n// 2. goto（Linux 内核里常见的合法用法）\nfor (...) for (...) if (fatal) goto out;\nout:\n    ;\n```\n\n**考点**：面试官常用「for 里套 switch，case 里的 break 跳谁」来挖坑，答案是只跳 switch。"
-    },
-    {
-      "id": "kw-003",
-      "category": "C语言",
+      "id": "v2-c-vol-1",
+      "category": "C语言核心",
       "type": "single",
       "difficulty": 2,
       "tags": [
         "volatile",
-        "寄存器",
-        "编译优化"
+        "const",
+        "编译器优化",
+        "外设寄存器"
       ],
-      "question": "STM32 串口驱动里用 `while (REG_SR & RXNE);` 等待接收标志位。如果寄存器映射指针没有加 volatile，最可能发生什么？",
+      "question": "在 32 位嵌入式 C 开发中，某外设状态寄存器被声明为 `const volatile uint32_t *reg`。关于该声明中 `volatile` 与 `const` 的语义边界，下列判断正确的是？",
       "options": [
         {
           "key": "A",
-          "text": "没有任何影响"
+          "text": "`const` 承诺该寄存器值在运行期绝不变化，`volatile` 负责保证多线程读写原子性"
         },
         {
           "key": "B",
-          "text": "MCU 自动复位"
+          "text": "`const` 与 `volatile` 语义互斥，编译器会忽略 `const` 并按普通读写寄存器处理"
         },
         {
           "key": "C",
-          "text": "编译器发现寄存器值在循环里「没变」，把重复读取优化成一次，变成死循环"
+          "text": "`const` 禁止当前代码通过 `reg` 写入，`volatile` 强制每次读取都直达内存地址"
         },
         {
           "key": "D",
-          "text": "编译器直接报错"
+          "text": "`volatile` 禁止编译器和 CPU 重排指令，从而彻底替代临界区关中断与内存屏障"
         }
       ],
       "answer": "C",
-      "explanation": "寄存器映射必须用 volatile：\n\n```c\n#define REG_SR (*(volatile uint32_t *)0x40001000UL)\nwhile (REG_SR & RXNE) { /* 每次都必须真实读取硬件寄存器 */ }\n```\n\n没有 volatile 时，编译器视角里循环条件没有写入操作，会把它优化成只读一次甚至直接判定为死循环，硬件后续置位软件根本看不到。\n\n**volatile 三大使用场景**：① 内存映射的硬件寄存器；② 中断服务函数里修改、主循环读取的全局变量；③ 多线程共享的标志变量。"
+      "explanation": "外设状态寄存器（如 STM32F407 里 SPI2 的 `SR`、UART 的 `SR`）由硬件电路随时更新，但软件不应去写它。`const` 只是给编译器立规矩——禁止当前代码通过 `reg` 写入（误写直接编译报错），并不保证外部硬件不改值；`volatile` 则告知编译器每次读 `*reg` 都有外部副作用，必须老实生成 `LDR` 访存指令，不能在轮询循环里把值缓存在通用寄存器中。你在 Keil 工程打开 CMSIS 头文件 `core_cm4.h`，里面只读寄存器宏 `#define __I volatile const` 正是这套组合。\n\n常见误区拆解：A 错在把 `const` 当成“值恒定不变”，还误以为 `volatile` 能保证原子性；B 错在以为两者互斥，其实它们管的是软件可写性与外部可变性两个正交维度；D 错在夸大了 `volatile`——它只约束编译器优化，既挡不住 CPU 乱序（需要 DMB/DSB 屏障），也挡不住中断抢占。"
     },
     {
-      "id": "kw-004",
-      "category": "C语言",
-      "type": "multiple",
+      "id": "v2-c-vol-2",
+      "category": "C语言核心",
+      "type": "single",
       "difficulty": 3,
       "tags": [
         "volatile",
-        "原子性",
-        "内存屏障"
+        "ISR",
+        "读改写",
+        "原子操作",
+        "临界区"
       ],
-      "question": "关于 volatile，下列说法正确的有？",
+      "question": "在 STM32F407 裸机工程中开启 `-O2` 优化，主循环与定时中断共享计数变量，代码简化如下：\n```c\nvolatile uint32_t g_rx_cnt = 0;\n\nvoid TIM2_IRQHandler(void) {\n    g_rx_cnt++;          // 中断每 1ms 触发一次\n}\n\nint main(void) {\n    while (1) {\n        if (g_rx_cnt > 0) {\n            process_one();\n            g_rx_cnt--;  // 主循环消费计数\n        }\n    }\n}\n```\n长时间运行后发现偶发“丢计数”（消费次数少于中断触发次数）。最根本的原因是？",
       "options": [
         {
           "key": "A",
-          "text": "等价于内存屏障，能阻止 CPU 对指令重排序"
+          "text": "`uint32_t` 在 32 位 Cortex-M4 上单次访问不满足对齐要求，读写会被拆成两次"
         },
         {
           "key": "B",
-          "text": "保证每次访问都从内存/寄存器重新读取，不缓存到寄存器"
+          "text": "`g_rx_cnt--` 需经读-改-写三条指令，期间被中断打断会导致回写覆盖新值"
         },
         {
           "key": "C",
-          "text": "适合修饰硬件寄存器映射变量"
+          "text": "`TIM2_IRQHandler` 内未加 `volatile` 强转，导致中断里的自增只写回局部栈帧"
         },
         {
           "key": "D",
-          "text": "保证 `v++` 这类操作的原子性"
-        }
-      ],
-      "answer": [
-        "B",
-        "C"
-      ],
-      "explanation": "volatile 只管「别优化、每次真读」，不保证另外两件事：\n\n- B 错：`v++` 是读-改-写三步，volatile 不合并指令，多核并发仍需原子操作或锁\n- C 错：volatile 不提供内存屏障语义，多核顺序一致性要用 `dmb`/`smp_mb()` 等屏障\n\n**大厂陷阱**：很多人把「volatile 变量 + 多线程」当成同步手段，这是常见的错误认知，Linux 内核里共享变量走的是 barrier、atomic、lock 体系。"
-    },
-    {
-      "id": "kw-005",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "结构体",
-        "字节对齐"
-      ],
-      "question": "32 位系统默认对齐方式下，`struct S { char a; int b; char c; };` 的 sizeof 结果是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "16"
-        },
-        {
-          "key": "B",
-          "text": "12"
-        },
-        {
-          "key": "C",
-          "text": "8"
-        },
-        {
-          "key": "D",
-          "text": "6"
+          "text": "`volatile` 仅在 `-O0` 下抑制寄存器缓存，开启 `-O2` 后编译器仍会合并自减"
         }
       ],
       "answer": "B",
-      "explanation": "两条对齐规则：① 成员偏移量必须是自身大小的整数倍；② 结构体总大小必须是最大成员大小的整数倍。\n\n```text\n偏移 0: a（1 字节）\n偏移 1-3: 填充\nb 要 4 字节对齐 → 偏移 4-7\n偏移 8: c（1 字节）\n偏移 9-11: 尾部填充，凑到 4 的倍数\n总计 12 字节\n```\n\n**考点**：调换成员顺序（把两个 char 放一起）可以省内存，这也是为什么实际驱动里结构体成员常按大小排序。需要取消对齐时用 `#pragma pack(1)` 或 `__attribute__((packed))`。"
+      "explanation": "ARM 是 Load/Store 架构，`g_rx_cnt--` 在汇编里并不是单条原子指令，而是拆成三步：\n```asm\nLDR  r0, [r1]    ; 读出 g_rx_cnt（比如 5）\n; <-- TIM2 中断恰在此时抢占，把内存改成 6\nSUBS r0, r0, #1  ; 主循环仍拿旧值 5 减 1 得 4\nSTR  r0, [r1]    ; 把 4 写回内存，中断加上的 1 直接蒸发\n```\n`volatile` 只能保证第一步真的去读内存、第三步真的写回内存，无法阻止三步中间被中断打断。这和你在智能天气时钟里用“DMA 中断释放二值信号量”而不是靠裸全局计数变量同步，是同一个道理——在裸机里必须用短临界区关中断（`__disable_irq()`）或 `LDREX/STREX` 原子指令，或者改成单生产单消费的无锁环形缓冲。\n\nD 错在把优化级别搞反了，`volatile` 正是在 `-O2/-O3` 下才显威力；C 错在变量定义处已带 `volatile` 且全局变量在 `.bss` 不在栈帧；A 错在自然对齐的 32 位变量单次 `LDR`/`STR` 本身是原子的，出问题的是“读-改-写”复合步骤。"
     },
     {
-      "id": "kw-006",
-      "category": "C语言",
+      "id": "v2-c-vol-3",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "volatile",
+        "DMA",
+        "D-Cache一致性",
+        "内存对齐"
+      ],
+      "question": "在带 D-Cache 的 Cortex-M7（如 STM32H7）上，用 DMA 将 SPI 传感器数据搬运到 `volatile uint8_t rx_buf[64]`。DMA 传输完成中断已触发，且逻辑分析仪确认总线上数据正确，但 CPU 读取 `rx_buf` 拿到的仍是上次的旧值。最准确的根因与修法是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "DMA 绕过内核直写 SRAM 而 D-Cache 仍命中旧缓存行，读取前须对该段做 Cache Invalidate"
+        },
+        {
+          "key": "B",
+          "text": "DMA 完成后未主动执行 Cache Clean 回写 SRAM，须在读取 `rx_buf` 之前把缓存数据刷回物理内存"
+        },
+        {
+          "key": "C",
+          "text": "DMA 传输速率高于总线时钟导致写缓冲未刷盘，只需在中断入口加 `volatile` 强制类型转换即可"
+        },
+        {
+          "key": "D",
+          "text": "SPI 与 DMA 共享 AHB 总线发生仲裁死锁，须将 `rx_buf` 声明为 `static` 并放进栈空间避免冲突"
+        }
+      ],
+      "answer": "A",
+      "explanation": "你在 STM32F407（Cortex-M4，无 D-Cache）上用 SPI2+DMA1 传数据不会踩这个坑，但换到 STM32H7（Cortex-M7）或 Linux Cortex-A 平台后这是顶级高频故障。`volatile` 只能强迫 CPU 发出 `LDR` 指令，但 `LDR` 会先查一级 D-Cache；DMA 是直接绕过 CPU 内核写物理 SRAM 的，如果 `rx_buf` 还在 D-Cache 里留着上次的缓存行，CPU 读到的就全是过期副本。接收方向（DMA 写 → CPU 读）必须在读取前把这段 32 字节对齐的区域做 **Cache Invalidate（无效化）**，强迫 CPU 丢弃旧缓存行再去读 SRAM，或者用 MPU 把 DMA 缓冲区配成 Non-Cacheable。\n\n最具迷惑性的是 B：它把方向彻底写反了。**Cache Clean** 是把 CPU 改脏的缓存刷回 SRAM，用于 **发送方向（CPU 写 → DMA 读）**；如果在 DMA 刚收完数据后执行 Clean，反而会把旧缓存刷回 SRAM，直接把 DMA 新收的数据给覆毁了。C 错在 `volatile` 管不到硬件 Cache；D 错在总线死锁根本不会触发完成中断，且 `static` 变量不在栈空间。"
+    },
+    {
+      "id": "v2-c-sta-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "static",
+        "链接属性",
+        "作用域",
+        "生命周期"
+      ],
+      "question": "关于 C 语言中 `static` 关键字分别修饰局部变量、全局变量和函数时的核心语义，下列描述完全准确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "修饰全局变量或函数时将其改为内部链接，仅当前编译单元可见，避免跨文件符号冲突"
+        },
+        {
+          "key": "B",
+          "text": "修饰函数时会强制编译器将其内联展开，从而消除调用开销并隐藏函数地址符号"
+        },
+        {
+          "key": "C",
+          "text": "修饰局部变量时只延长生命周期到整个程序，同时也会将其作用域扩大为全文件可见"
+        },
+        {
+          "key": "D",
+          "text": "修饰局部变量时仍存放在函数栈帧中，只是退出函数后由编译器跳过弹栈回收流程"
+        }
+      ],
+      "answer": "A",
+      "explanation": "`static` 在 C 语言里干两件完全不同的事：修饰**局部变量**时，它改变的是**存储期与位置**——变量从栈帧搬进静态存储区（已初始化放 `.data`，未初始化或零初始化放 `.bss`），生命周期贯穿整个程序运行，但作用域依然锁死在函数块内；修饰**全局变量或函数**时，存储期本来就是全局的，`static` 改变的是**链接属性（内部链接）**，符号不对外导出。在你做裸机环境监测的驱动分层时，把 `aht20.c` 和 `bh1750.c` 各自的私有辅助函数（如 `calc_crc()`）都加上 `static`，就能避免链接时撞名报 `multiple definition`。\n\nC 错在作用域不会被扩大到全文件；D 错在静态局部变量压根不在栈上；B 把 `static` 和 `inline` 混为一谈，`static` 函数依然正常调用、也能被本文件内函数指针取地址。"
+    },
+    {
+      "id": "v2-c-sta-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "static",
+        "局部变量",
+        "状态机",
+        "初始化"
+      ],
+      "question": "在 STM32F103 裸机传感器监测中，用下面函数做连续失败计数，连续调用 3 次 `check_fail(1)`、`check_fail(0)`、`check_fail(1)` 后，3 次返回值依次为？\n```c\nuint8_t check_fail(uint8_t is_err) {\n    static uint8_t cnt = 0;\n    if (is_err) cnt++;\n    else cnt = 0;\n    return cnt;\n}\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "1, 0, 1"
+        },
+        {
+          "key": "B",
+          "text": "1, 0, 2"
+        },
+        {
+          "key": "C",
+          "text": "0, 0, 1"
+        },
+        {
+          "key": "D",
+          "text": "1, 1, 1"
+        }
+      ],
+      "answer": "A",
+      "explanation": "`static uint8_t cnt = 0;` 的初始化只在程序启动进入 `main` 之前（由启动文件清空 `.bss` 段）执行一次，之后每次进 `check_fail()` 都不会重新把 `cnt` 清零，而是保留上次留下的值。第 1 次传入 `1`：`cnt` 变为 1 并返回 1；第 2 次传入 `0`：走 `else` 分支把 `cnt` 显式清零返回 0；第 3 次传入 `1`：在 0 的基础上加 1 返回 1。这种“连续失败 N 次才触发告警、中间只要成功一次就清零”的逻辑，正是你在 STM32F103 环境监测里写 AHT20 异常降级机制的标准写法。\n\n选 B 是误以为 `else` 没生效或只累加不清零；选 D 是忘了清零分支或当成了普通自动变量（如果没写 `static`，三次结果也是 `1, 0, 1`，但连续两次传 `1` 时普通局部变量只会一直返回 `1` 而无法累计到 3 次告警！）；选 C 是把后缀 `cnt++` 的返回值和先自增再 `return cnt` 搞混了。"
+    },
+    {
+      "id": "v2-c-sta-3",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "static",
+        "头文件",
+        "多文件编译",
+        "链接"
+      ],
+      "question": "工程中有人把 `static uint32_t g_err_cnt = 0;` 写进了公共头文件 `sensor.h`，然后 `aht20.c` 和 `main.c` 都 `#include \"sensor.h\"`。`aht20.c` 每次读取失败都执行 `g_err_cnt++`，但 `main.c` 打印 `g_err_cnt` 始终为 0。最根本的原因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`static` 变量默认具有只读保护属性，跨文件访问时修改操作会被链接器静默丢弃"
+        },
+        {
+          "key": "B",
+          "text": "`main.c` 未对 `g_err_cnt` 加 `volatile` 修饰，导致 `printf` 参数一直读取编译期常量 0"
+        },
+        {
+          "key": "C",
+          "text": "头文件展开后两个 `.c` 各自生成一份独立静态变量副本，彼此内存地址完全不同"
+        },
+        {
+          "key": "D",
+          "text": "两个 `.c` 包含同一头文件会触发重定义冲突，链接器只保留了 `main.c` 中的初始零值"
+        }
+      ],
+      "answer": "C",
+      "explanation": "预处理阶段 `#include` 只是机械文本复制，因此 `aht20.c` 和 `main.c` 各自都拿到了一句 `static uint32_t g_err_cnt = 0;`。由于 `static` 赋予变量内部链接属性，链接器不会报重复定义错误，而是在 `.bss` 段里悄悄分配了**两块完全独立的 4 字节内存**！结果 `aht20.c` 拼命递增自己的那份，`main.c` 盯着自己永远是 0 的那份发呆，既不报错也不警告，是新手写多模块 STM32 驱动最隐蔽的坑之一。正确做法是在 `sensor.h` 中只写 `extern uint32_t g_err_cnt;`（或提供 getter 函数），只在唯一的 `.c` 文件里定义一次。\n\nA 错在 `static` 不代表只读；D 错在内部链接符号压根不会触发链接冲突；B 看似很像优化坑，但即便加了 `volatile` 甚至 `-O0` 调试，只要在 Keil Watch 窗口看两个文件里 `&g_err_cnt` 的地址，就会发现地址根本不一样。"
+    },
+    {
+      "id": "v2-c-cst-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "const",
+        "常量指针",
+        "指针常量",
+        "语法辨析"
+      ],
+      "question": "已知 `uint8_t a = 1, b = 2;`，下面四个指针声明及其后续操作中，能够顺利通过标准 C 编译的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`const uint8_t *p = &a; *p = 3;`"
+        },
+        {
+          "key": "B",
+          "text": "`const uint8_t *p = &a; p = &b;`"
+        },
+        {
+          "key": "C",
+          "text": "`uint8_t * const p = &a; p = &b;`"
+        },
+        {
+          "key": "D",
+          "text": "`uint8_t const * const p = &a; *p = 3;`"
+        }
+      ],
+      "answer": "B",
+      "explanation": "判断 `const` 修饰谁，看它紧挨在 `*` 的左边还是右边（从右往左读声明）：`const` 在 `*` 左边（`const uint8_t *p` 或 `uint8_t const *p`）修饰的是**指向的数据**，不能改 `*p`，但指针 `p` 本身可以改指向 `&b`，所以 C 合法、A 报错；`const` 在 `*` 右边（`uint8_t * const p`）修饰的是**指针变量本身**，不能改 `p = &b`，但能改 `*p`，所以 B 报错；两边都有 `const`（D）则指针和数据都不可改。你在写 ST7789 驱动函数 `void lcd_draw_bitmap(const uint16_t *buf, uint32_t len)` 时，形参就是用 C 这种形式：允许函数内部 `buf++` 遍历像素，同时保证绝不意外篡改调用者的图片数据。"
+    },
+    {
+      "id": "v2-c-cst-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "const",
+        "rodata",
+        "Flash",
+        "HardFault",
+        "UB"
+      ],
+      "question": "在 STM32F407 工程中定义全局常量 `const uint32_t g_ver = 0x0102;`。某处代码强行去掉 `const` 属性并写入：`*(uint32_t *)&g_ver = 0x0200;`。运行到该语句时最可能发生的现象及原因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`g_ver` 在 `.rodata` 只读 Flash，强写将触发总线异常或 HardFault"
+        },
+        {
+          "key": "B",
+          "text": "编译阶段就会直接拦截报错，因标准 C 禁止通过强转去除 `const` 修饰并写入"
+        },
+        {
+          "key": "C",
+          "text": "写入会正常成功并改写 Flash 默认值，单片机掉电上电后读到的依然为 `0x0200`"
+        },
+        {
+          "key": "D",
+          "text": "运行期硬件会自动把 `g_ver` 从 Flash 拷贝到 SRAM 再修改，仅多一次拷贝开销"
+        }
+      ],
+      "answer": "A",
+      "explanation": "C 语言的显式强转可以骗过编译器检查，但在底层硬件上骗不过总线。带 `const` 的全局变量会被链接脚本放进 `.rodata` 段，在 STM32F407 上 `.rodata` 直接位于 `0x08000000` 开头的内部 Flash 地址空间。NOR Flash 不能像 SRAM 那样直接用一条 `STR` 指令覆盖写入（必须走解锁、按扇区擦除、编程控制器序列，正如你写 64KB Bootloader 串口升级时那样），CPU 对只读 Flash 地址执行写操作会直接触发 BusFault（若未单独使能则升级为 HardFault），即便在 PC Linux 上也会触发 `SIGSEGV` 段错误。此外从 C 标准语义讲，修改原始定义为 `const` 的对象本身就属于未定义行为（UB）。\n\nB 错在显式强转能过编译；C 错在普通 `STR` 指令写不动 Flash；D 错在硬件不会替你做写时复制到 SRAM。"
+    },
+    {
+      "id": "v2-c-cst-3",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "const",
+        "Flash",
+        "SRAM",
+        "内存布局",
+        "ST7789"
+      ],
+      "question": "在 STM32F407（512KB Flash / 192KB SRAM）驱动 ST7789 屏幕时，工程引入了一张 80KB 的中文点阵字库数组 `uint8_t font_lib[81920] = { ... };`。相比加上 `const` 修饰，漏写 `const` 会直接带来什么后果？",
+      "options": [
+        {
+          "key": "A",
+          "text": "字库只放进 SRAM 而不占 Flash，导致单片机掉电重启后字库数据全部丢失"
+        },
+        {
+          "key": "B",
+          "text": "只要函数里没修改该数组，编译器就会自动将其迁入 `.rodata`，漏写 `const` 无影响"
+        },
+        {
+          "key": "C",
+          "text": "字库进 `.bss` 段，虽然不占用 Flash 空间，但会在上电初始化时被启动代码全部清零"
+        },
+        {
+          "key": "D",
+          "text": "字库进 `.data` 段，既占 80KB Flash 存初值又占 80KB SRAM，且延长启动拷贝时间"
+        }
+      ],
+      "answer": "D",
+      "explanation": "有初值的非 `const` 全局数组归入 `.data` 段。因为 SRAM 掉电数据会丢，所以它的 80KB 初始内容必须先烧录在 Flash 里保存，上电后由启动文件（`startup_stm32f407xx.s` / `__main`）把这 80KB 搬运到 SRAM 里才能供程序读写——结果 **Flash 和 SRAM 被双倍吃掉各 80KB**，不仅白白浪费了近一半宝贵内存，还拖慢了开机到进 `main()` 的时间。加上 `const` 后数组归入 `.rodata` 段，只占一份 Flash，CPU 直接按 Flash 地址就地读取（XIP），0 字节 SRAM 占用，查看编译产出的 `.map` 文件就能一眼看到区别。\n\nA 错在初始值不可能凭空出现在 SRAM，仍要占 Flash；C 错在 `.bss` 只存放未初始化或全零全局变量；B 错在非静态全局符号可能被外部修改，编译器不会擅自把它移到只读段。"
+    },
+    {
+      "id": "v2-c-ptr-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "指针运算",
+        "步长",
+        "void指针"
+      ],
+      "question": "在 32 位嵌入式平台下，关于指针算术运算规则，下列说法完全正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`void *p` 在标准 C 中支持 `p++` 操作，默认按 1 字节步长向前移动地址"
+        },
+        {
+          "key": "B",
+          "text": "指向同一数组元素的两个同类型指针相减，结果是两元素之间的下标差值（元素个数）"
+        },
+        {
+          "key": "C",
+          "text": "`uint16_t *p` 执行 `p += 2` 后，其内存地址值在任何平台上都固定增加 2 字节"
+        },
+        {
+          "key": "D",
+          "text": "任意两个指针都可以直接相加或相减，结果均为两地址之间相差的字节数"
+        }
+      ],
+      "answer": "B",
+      "explanation": "指针加减整数 `p + n` 的底层地址偏移量是 `n * sizeof(*p)`，同理，指向同一数组的两个同类型指针 `p2 - p1` 得到的是 `(地址差) / sizeof(*p)`，即元素个数（类型为 `ptrdiff_t`）。这在解析 ESP32 返回的 HTTP 报文或计算环形缓冲剩余元素时非常实用，直接相减就能拿到元素数量而不用手除 `sizeof`。\n\nD 有两个错：指针相加在 B 里根本非法（两个门牌号相加无意义），且相减结果是元素个数不是字节数；A 是经典 GCC 扩展坑——GCC 允许 `void *` 按 1 字节算术，但 **ISO 标准 C 禁止对 `void *` 做加减运算**，跨到 Keil/IAR 严格模式会报错，应强转 `uint8_t *`；C 错在 `uint16_t` 占 2 字节，`p += 2` 地址增加 `2 * 2 = 4` 字节。"
+    },
+    {
+      "id": "v2-c-ptr-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "指针运算",
+        "数组地址",
+        "强转",
+        "代码推演"
+      ],
+      "question": "在 32 位小端平台（如 STM32F4）上运行下面代码，输出的两个整数依次是？\n```c\nuint32_t a[4] = {10, 20, 30, 40};\nuint32_t *p1 = (uint32_t *)(&a + 1);\nuint32_t *p2 = (uint32_t *)((uint8_t *)a + 4);\nprintf(\"%u, %u\", *(p1 - 1), *p2);\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "40, 20"
+        },
+        {
+          "key": "B",
+          "text": "10, 20"
+        },
+        {
+          "key": "C",
+          "text": "40, 10"
+        },
+        {
+          "key": "D",
+          "text": "20, 30"
+        }
+      ],
+      "answer": "A",
+      "explanation": "这道题是大厂嵌入式笔试的常青树，核心在于分清**指针类型决定步长**：`&a` 的类型是 `uint32_t (*)[4]`（指向整个 16 字节数组），所以 `&a + 1` 直接跨过整个数组指向 `a[3]` 之后的下一个地址；把它强转为 `uint32_t *` 赋给 `p1` 后，`p1 - 1` 的步长变回 4 字节，正好退回到 `a[3]`，故 `*(p1 - 1) == 40`。第二行把 `a` 先转成 `uint8_t *`（步长 1 字节），`+ 4` 正好前进 4 字节，恰好落在 `a[1]` 的首地址上，强转回 `uint32_t *` 解引用得到 `20`。\n\n选 B 是把 `&a + 1` 当成了 `a + 1`（只进了 4 字节，退 1 又回到 `a[0]`）；选 C 是误以为 `+ 4` 只偏移了 4 个比特；选 D 是误把 `((uint8_t *)a + 4)` 当成加了 4 个 `uint32_t`。"
+    },
+    {
+      "id": "v2-c-ptr-3",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "指针运算",
+        "结构体步长",
+        "协议解析",
+        "越界"
+      ],
+      "question": "在 Bootloader 串口升级中，收到一帧数据存入 `uint8_t rx_buf[128]`，帧头结构体 `frame_hdr_t` 大小为 8 字节，紧跟其后是负载数据。下面哪段代码能正确取得负载首地址 `payload`？\n```c\nframe_hdr_t *hdr = (frame_hdr_t *)rx_buf;\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "`uint8_t *payload = (uint8_t *)(hdr + 1);`"
+        },
+        {
+          "key": "B",
+          "text": "`uint8_t *payload = (uint8_t *)(hdr + sizeof(frame_hdr_t));`"
+        },
+        {
+          "key": "C",
+          "text": "`uint8_t *payload = (uint8_t *)hdr + 1;`"
+        },
+        {
+          "key": "D",
+          "text": "`uint8_t *payload = (uint8_t *)(&hdr + 1);`"
+        }
+      ],
+      "answer": "A",
+      "explanation": "指针加法按指向类型的大小缩放：`hdr` 的类型是 `frame_hdr_t *`，所以 `hdr + 1` 的底层地址正好前进 `1 * sizeof(frame_hdr_t) = 8` 字节，精准落在帧头之后的第一个负载字节上（等价于 `rx_buf + sizeof(frame_hdr_t)`）。你在实现天气时钟的 Bootloader 自定义协议帧解析时，这类指针偏移差一个括号或类型就会直接错位读到垃圾数据。\n\nB 是最常见的惨痛 Bug：`hdr + 8` 会前进 `8 * 8 = 64` 字节，直接把负载前面 56 字节全跳过甚至越界；D 对指针变量自身取地址 `&hdr`，指向的是当前函数的栈空间而不是 `rx_buf`；D 先强转成 `uint8_t *` 再 `+ 1`，只前进了 1 个字节。"
+    },
+    {
+      "id": "v2-c-arr-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "数组退化",
+        "sizeof",
+        "取地址"
+      ],
+      "question": "在标准 C 语言中，数组名在大多数表达式里会隐式退化（decay）为指向首元素的指针。下列哪种语境下数组名 `arr` **不会**发生退化？",
+      "options": [
+        {
+          "key": "A",
+          "text": "作为实参直接传递给形参声明为 `int buf[16]` 的函数时"
+        },
+        {
+          "key": "B",
+          "text": "作为一元运算符 `sizeof(arr)` 或取地址 `&arr` 的操作数时"
+        },
+        {
+          "key": "C",
+          "text": "作为算术运算 `arr + 1` 或下标运算 `arr[2]` 的操作数时"
+        },
+        {
+          "key": "D",
+          "text": "作为三目运算符 `cond ? arr : other_arr` 的分支结果时"
+        }
+      ],
+      "answer": "B",
+      "explanation": "记住 C 语言数组名不退化的完整清单就能秒杀一大批笔试题：只有三种情况不退化——① 作为 `sizeof` 的操作数（求整个数组总字节数）；② 作为一元 `&` 的操作数（得到指向整个数组的指针 `T (*)[N]`）；③ 字符串字面量用来初始化字符数组时（如 `char s[] = \"AT\"`）。\n\n其他场合全部退化：A 是最容易上当的选项——即便函数形参明晃晃写成 `int buf[16]`，编译器仍会将其完全等价地改写为 `int *buf`，实参依然退化为指针；C 和 D 里的 `arr` 也都会退化为首元素指针参与运算。"
+    },
+    {
+      "id": "v2-c-arr-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "数组退化",
+        "sizeof",
+        "函数传参",
+        "代码推演"
+      ],
+      "question": "在 32 位 ARM（STM32）平台上运行下面代码，两次 `printf` 输出的数值依次是？\n```c\nvoid dump_size(uint8_t buf[64]) {\n    printf(\"%u \", (unsigned)sizeof(buf));\n}\n\nvoid test(void) {\n    uint8_t tx[64] = {0};\n    dump_size(tx);\n    printf(\"%u\", (unsigned)(sizeof(tx) + sizeof(&tx)));\n}\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "64 68"
+        },
+        {
+          "key": "B",
+          "text": "64 128"
+        },
+        {
+          "key": "C",
+          "text": "4 128"
+        },
+        {
+          "key": "D",
+          "text": "4 68"
+        }
+      ],
+      "answer": "D",
+      "explanation": "进入 `dump_size` 后，形参 `uint8_t buf[64]` 在编译期就被当作 `uint8_t *buf` 处理，括号里的 `64` 只起注释作用不改变类型，因此在 32 位 ARM 上 `sizeof(buf)` 等于一个指针的大小 **4**。回到 `test` 中，`tx` 是本作用域内真正的数组，`sizeof(tx)` 不退化，值为 **64**；而 `&tx` 是一个数组指针（`uint8_t (*)[64]`），只要是指针在 32 位系统上就占 **4** 字节，所以 `64 + 4 = 68`。\n\n选 A/B 的人中了 `buf[64]` 写法的障眼法；选 C 是误把 `sizeof(&tx)` 当成了整个数组的大小 64（要记住 `&tx` 是指针，只有 `*(&tx)` 才是整个数组）。"
+    },
+    {
+      "id": "v2-c-arr-3",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "数组退化",
+        "SPI",
+        "DMA",
+        "ST7789",
+        "工程踩坑"
+      ],
+      "question": "你在 STM32F407 上封装了一个刷屏行缓冲发送函数，调用后发现 ST7789 每次只刷出最左边 2 个像素点就结束了：\n```c\nvoid lcd_flush_line(uint16_t line[240]) {\n    HAL_SPI_Transmit_DMA(&hspi2, (uint8_t *)line, sizeof(line));\n}\n```\n导致该 Bug 的直接原因及正确修法是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "DMA 的 `NDTR` 寄存器不支持偶数长度传输，240 像素必须拆分为 256 字节对齐发送"
+        },
+        {
+          "key": "B",
+          "text": "SPI2 数据宽度为 16 位而 DMA 按 8 位搬运，把 `sizeof(line)` 改为 `sizeof(line) * 2` 即可"
+        },
+        {
+          "key": "C",
+          "text": "局部形参数组在函数返回后栈帧被销毁，导致 DMA 还没发完前 2 个像素就被覆盖"
+        },
+        {
+          "key": "D",
+          "text": "形参 `line` 退化为指针使 `sizeof(line)` 仅为 4 字节，须显式传入长度参数或元素个数"
+        }
+      ],
+      "answer": "D",
+      "explanation": "这是嵌入式外设驱动封装里最典型的 `sizeof` 退化事故：`uint16_t line[240]` 作为函数形参时早已退化为 `uint16_t *line`，在 32 位 STM32 上 `sizeof(line)` 永远等于 **4**，传给 `HAL_SPI_Transmit_DMA` 后 DMA 只搬了 4 字节——对于 RGB565（每像素 2 字节）来说正好就是 **2 个像素**！修法很简单：C 函数接收数组必须配套传长度，写成 `void lcd_flush_line(const uint16_t *line, uint16_t pixel_cnt)`，再按 `pixel_cnt * sizeof(uint16_t)`（或半字模式下传 `pixel_cnt`）交给 DMA。\n\nB 错在乘 2 也只有 8 字节；C 非常有迷惑性——如果是调用者把**栈上局部数组**传给异步 DMA 确实会出脏数据，但那表现为花屏乱码而不是精准固定只刷 2 个像素，且形参本身不拷贝数组；A 错在 `NDTR` 上限是 65535（你在 240×320=76800 整屏刷新时才需要分块），单行 240 像素远未超限。"
+    },
+    {
+      "id": "v2-c-p2d-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "指针数组",
+        "数组指针",
+        "运算符优先级",
+        "sizeof"
+      ],
+      "question": "在 32 位系统中，对于声明 `int *a[4];` 和 `int (*b)[4];`，关于二者类型与 `sizeof` 大小的对比，正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`a` 是含 4 个 `int*` 元素的数组（16 字节），`b` 是指向 `int[4]` 的指针（4 字节）"
+        },
+        {
+          "key": "B",
+          "text": "`a` 与 `b` 都表示二维指针，只是括号位置不同，在 32 位系统下均占 16 字节"
+        },
+        {
+          "key": "C",
+          "text": "`a` 占 16 字节、`b` 占 4 字节，且 `b + 1` 与 `a + 1` 移动的内存地址字节数相同"
+        },
+        {
+          "key": "D",
+          "text": "`a` 是指向 4 元素数组的指针（4 字节），`b` 是含 4 个指针的数组（16 字节）"
+        }
+      ],
+      "answer": "A",
+      "explanation": "由于 `[]` 的优先级高于 `*`：`int *a[4]` 中 `a` 先和 `[4]` 结合，说明 `a` 是一个长度为 4 的数组，每个元素类型是 `int *`，32 位下占 `4 * 4 = 16` 字节，称为**指针数组**（比如保存 4 条不同 AT 指令字符串的首地址 `const char *at_cmds[4]`）；而 `int (*b)[4]` 用括号强迫 `b` 先和 `*` 结合，说明 `b` 是一个**指针**（占 4 字节），指向一整行 `int[4]`，称为**数组指针**。\n\nD 把两者彻底说反；B 无视括号对语法树的改变；D 后半句是高发陷阱：`a` 退化为 `int **`，`a + 1` 移动 4 字节（一个指针），而 `b` 指向整个 `int[4]`，`b + 1` 移动的是 `4 * 4 = 16` 字节！"
+    },
+    {
+      "id": "v2-c-p2d-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "二维数组",
+        "指针运算",
+        "地址偏移",
+        "代码推演"
+      ],
+      "question": "已知 `uint8_t mat[3][4];` 的首地址为 `0x20001000`。那么表达式 `mat + 1`、`*(mat + 1) + 2`、`&mat + 1` 对应的内存地址依次是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`0x20001003`, `0x20001005`, `0x2000100C`"
+        },
+        {
+          "key": "B",
+          "text": "`0x20001004`, `0x20001006`, `0x2000100C`"
+        },
+        {
+          "key": "C",
+          "text": "`0x20001001`, `0x20001003`, `0x20001004`"
+        },
+        {
+          "key": "D",
+          "text": "`0x20001004`, `0x20001008`, `0x2000100C`"
+        }
+      ],
+      "answer": "B",
+      "explanation": "把二维数组看成“元素是一维数组 `uint8_t[4]` 的一维数组”，一切迎刃而解：\n1. `mat` 退化为行指针 `uint8_t (*)[4]`，步长是一整行 4 字节，因此 `mat + 1` = `0x20001000 + 4` = `0x20001004`；\n2. `*(mat + 1)` 等价于 `mat[1]`（第 1 行数组名），参与 `+ 2` 时退化为列元素指针 `uint8_t *`，步长 1 字节，因此 `*(mat + 1) + 2` = `0x20001004 + 2` = `0x20001006`（即 `&mat[1][2]`）；\n3. `&mat` 的类型是 `uint8_t (*)[3][4]`，步长是整个二维数组 `3 * 4 = 12`（`0x0C`）字节，所以 `&mat + 1` = `0x2000100C`。\n\nC 把行指针当成了字节指针；D 误把 `*(mat + 1) + 2` 仍按行步长算（多加了 4 而不是 2）；A 把行数 3 当成了每行字节数。"
+    },
+    {
+      "id": "v2-c-p2d-3",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "二维数组",
+        "二级指针",
+        "HardFault",
+        "内存布局"
+      ],
+      "question": "在 LCD 显存渲染中定义 `uint16_t tile[16][32];`，有人把绘图函数形参写成 `void draw(uint16_t **p)`，并在调用处强转 `draw((uint16_t **)tile)`。执行 `p[1][0]` 时直接触发 HardFault，根本原因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "C 语言规定二维数组各行在栈上不连续分布，强转丢失了行尾哨兵导致越界访问"
+        },
+        {
+          "key": "B",
+          "text": "16 位像素数组不能转换成 32 位二级指针，强转后编译器会按 4 字节截断所有像素"
+        },
+        {
+          "key": "C",
+          "text": "二维数组在内存中是连续平铺的像素值，按 `uint16_t **` 解引用会把像素数据误当指针地址"
+        },
+        {
+          "key": "D",
+          "text": "`tile` 的第一维大小 16 未传入函数，导致运行期无法计算 `p[1]` 所需的行偏移量"
+        }
+      ],
+      "answer": "C",
+      "explanation": "这是笔试和实战都极高频的致命混淆：**二维数组不是二级指针**！`uint16_t tile[16][32]` 在内存里是连续平铺的 `16 * 32 * 2 = 1024` 字节纯像素数据，根本不存在“存放各行首地址的指针表”。但函数里对 `uint16_t **p` 执行 `p[1][0]` 时，CPU 会先从 `tile` 偏移 4 字节处读出 4 字节（其实是 `tile[0][2]` 和 `tile[0][3]` 的 RGB565 颜色值！），再把这个莫名其妙的数值当成合法内存地址去二次解引用，瞬间触发总线访问非法地址导致 HardFault。正确形参应写为数组指针 `void draw(uint16_t (*p)[32], uint16_t rows)` 或退化成一维 `uint16_t *p` 手动算 `p[r * cols + c]`。\n\nA 错在二维数组内存恰恰是严格按行连续平铺的；B 错在崩溃根源不是截断而是二次间接寻址；D 看似沾边，但即便传入 `rows`，`uint16_t **` 的寻址方式依然是错的。"
+    },
+    {
+      "id": "v2-c-fnp-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "函数指针",
+        "复杂声明",
+        "typedef"
+      ],
+      "question": "面对标准库及驱动中常见的声明 `void (*tbl[4])(uint8_t);`，用“从标识符出发、先右后左”规则解析，`tbl` 的准确类型是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "一个返回 `void *` 的函数，参数为长度为 4 的 `uint8_t` 数组"
+        },
+        {
+          "key": "B",
+          "text": "一个含 4 个元素的数组，每个元素都是指向 `void(uint8_t)` 函数的指针"
+        },
+        {
+          "key": "C",
+          "text": "一个指向 4 元素指针数组的指针，该数组元素为 `uint8_t` 回调函数"
+        },
+        {
+          "key": "D",
+          "text": "一个函数指针，指向接收 4 个 `uint8_t` 数组并返回 `void` 的函数"
+        }
+      ],
+      "answer": "B",
+      "explanation": "按右左法则拆解：从名字 `tbl` 出发，向右先遇到 `[4]`，确定 `tbl` 是一个含 4 个元素的数组；向左遇到 `*`，说明数组元素是指针；跳出括号向右遇到 `(uint8_t)`，说明指针指向接收 `uint8_t` 参数的函数；最左是 `void`，即函数返回 `void`。这就是嵌入式开发最常用的**函数指针数组**（跳转表），比如你的天气时钟 UI 三页状态机，完全可以用 `static void (* const page_handlers[3])(uint8_t evt)` 替代冗长的 `switch-case`。工程上建议配合 `typedef void (*page_fn_t)(uint8_t);` 再写 `page_fn_t tbl[4];`，可读性瞬间拉满。"
+    },
+    {
+      "id": "v2-c-fnp-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "函数指针",
+        "Bootloader",
+        "向量表",
+        "Thumb",
+        "STM32"
+      ],
+      "question": "在 STM32F407 的 64KB Bootloader 向 `0x08010000` 处的 APP 跳转时，写出如下代码：\n```c\ntypedef void (*app_entry_t)(void);\nstatic app_entry_t s_jump_app;\n\nuint32_t reset_handler = *(volatile uint32_t *)(0x08010000U + 4U);\ns_jump_app = (app_entry_t)reset_handler;\ns_jump_app();\n```\n关于 `0x08010000U + 4U` 及 `reset_handler` 的特征，下列说法正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`+4` 取出的是 APP 初始主栈顶 MSP，其最低位必须为 0 以满足 8 字节栈对齐"
+        },
+        {
+          "key": "B",
+          "text": "`+4` 取出的是 APP 复位向量地址，Cortex-M 要求其 bit0 为 1 以标识 Thumb 指令集"
+        },
+        {
+          "key": "C",
+          "text": "`0x08010000` 存放的是 `main()` 入口地址，`+4` 是为了跳过前 4 字节的固件 CRC 头"
+        },
+        {
+          "key": "D",
+          "text": "调用 `s_jump_app()` 前必须把 `reset_handler` 的 bit0 清零，否则 `BX` 指令会跳偏 1 字节"
+        }
+      ],
+      "answer": "B",
+      "explanation": "这正是你简历中 STM32F407 Bootloader 升级项目的底层核心！Cortex-M 向量表前两个 32 位字是硬件写死的：偏移 `0x00`（`0x08010000`）存放 APP 的初始 **MSP 栈顶指针**，偏移 `0x04`（`0x08010004`）才存放 **`Reset_Handler` 入口地址**。Cortex-M 只支持 Thumb/Thumb-2 指令集，执行函数指针跳转（`BLX`/`BX`）时，CPU 硬件规定目标地址的 **bit0 必须为 1**（实际取指时硬件会自动清掉 bit0 按偶地址取指）；如果 bit0 为 0，CPU 会误以为你要切到不支持的 ARM 指令态，立刻触发 **UsageFault（INVSTATE）** 并升级为 HardFault！另外注意这里特意用静态全局变量 `s_jump_app` 保存入口地址——切完 MSP 后若入口地址在旧栈局部变量里，一读就踩空，正是你用 pyOCD + 反汇编亲手定位修掉的那个经典 Bug。\n\nA 把偏移 0 和偏移 4 搞反了；C 错在先跳 `Reset_Handler` 做 `.data/.bss` 初始化再进 `main`；D 正好与 Cortex-M 规则相反，清零 bit0 必崩。"
+    },
+    {
+      "id": "v2-c-fnp-3",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "函数指针",
+        "驱动分层",
+        "回调",
+        "AHT20",
+        "BH1750"
+      ],
+      "question": "在 STM32F103 裸机环境监测系统中，把 I2C 读写原语抽象成结构体 `typedef struct { int (*write)(uint8_t dev, const uint8_t *buf, uint16_t len); int (*read)(uint8_t dev, uint8_t *buf, uint16_t len); } i2c_ops_t;` 并注入 AHT20 和 BH1750 器件驱动。相比器件层直接调用 `HAL_I2C_Master_Transmit`，下列评价最准确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "结构体里存放函数指针会把驱动代码复制到 SRAM 执行，从而显著提升 I2C 通信速率"
+        },
+        {
+          "key": "B",
+          "text": "使用函数指针后 AHT20 和 BH1750 可以同时占用同一条 I2C 总线并行收发，无需互斥"
+        },
+        {
+          "key": "C",
+          "text": "器件驱动与底层硬件解耦，可无缝切换软件模拟 I2C/硬件 I2C/单元测试桩，但调用前须判空"
+        },
+        {
+          "key": "D",
+          "text": "函数指针调用比直接调用更快，因为编译器总能自动内联通过结构体传递的回调"
+        }
+      ],
+      "answer": "C",
+      "explanation": "这就是你简历里“驱动层与应用层分离，AHT20 和 BH1750 共用同一套总线接口”的 C 语言面向对象（多态）精髓——也是 Linux 内核 `file_operations`、`i2c_algorithm` 的核心写法。器件层只关心自己的命令字和数据换算，底层换硬件 I2C、软件模拟 I2C 甚至在 PC 上灌假数据跑异常降级单元测试，器件层一行代码都不用改。唯一要留神的工程红线是：**注册或调用函数指针前必须检查 `ops && ops->read`**，否则漏注册时跳 `0x00000000` 会直接触发 HardFault。\n\nD 错在间接跳转通常无法内联，会多极少量指令开销（对 100kHz/400kHz 的 I2C 可忽略）；A 错在结构体只存 4 字节函数地址，代码仍在 Flash 中；B 错在物理总线仍是半双工共享资源，多任务下仍需互斥锁保护。"
+    },
+    {
+      "id": "v2-c-aln-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "字节对齐",
+        "结构体",
+        "pragma pack"
+      ],
+      "question": "关于 C 语言结构体内存对齐规则（在默认对齐或 `#pragma pack(N)` 约束下），下列叙述有误的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "每个成员的偏移量必须是 `min(自身大小, N)` 的整数倍，不足时在其前面填充字节"
+        },
+        {
+          "key": "B",
+          "text": "当结构体嵌套另一个结构体时，内层结构体整体按其自身的总大小来计算起始对齐"
+        },
+        {
+          "key": "C",
+          "text": "结构体总大小必须是所有成员有效对齐数中最大值的整数倍，不足则在尾部补齐"
+        },
+        {
+          "key": "D",
+          "text": "把同类型或大对齐成员集中靠前摆放，通常可以在不破坏对齐的前提下缩小总字节数"
+        }
+      ],
+      "answer": "B",
+      "explanation": "选 B（本题找错误项）。嵌套结构体并不是按它的“总大小”对齐，而是按**内层结构体内部最大成员的有效对齐数**来对齐！举个例子：内层结构体含 5 个 `uint8_t`（总大小 5 字节，最大成员对齐数为 1），外层放一个 `uint8_t` 后紧跟这个内层结构体，它的偏移就是 1 而不是 5 或 8；再如内层含 1 个 `uint32_t` 和 1 个 `uint8_t`（总大小 8 字节，最大成员对齐数为 4），外层只需按 4 字节对齐而不是 8 字节对齐。\n\nA、C、D 均完全正确：尤其 D 是嵌入式省 RAM 的实战技巧——按成员大小从大到小排列（`uint32_t` → `uint16_t` → `uint8_t`），既省空间又保持硬件自然对齐。"
+    },
+    {
+      "id": "v2-c-aln-2",
+      "category": "C语言核心",
+      "type": "text",
+      "difficulty": 2,
+      "tags": [
+        "字节对齐",
+        "sizeof",
+        "计算推演"
+      ],
+      "question": "在 32 位 ARM 平台（默认自然对齐，无 `#pragma pack`）下，计算下面结构体的 `sizeof(struct sensor_pkt)` 为多少字节？（直接填数字）\n```c\nstruct sensor_pkt {\n    uint8_t  id;\n    uint32_t ts;\n    uint16_t temp;\n    uint8_t  crc;\n};\n```",
+      "options": [],
+      "answer": [
+        "12",
+        "12字节",
+        "12B",
+        "12 bytes"
+      ],
+      "explanation": "逐成员手算偏移量：\n- `id`（1B）：偏移 `0`；\n- `ts`（4B，需 4 字节对齐）：偏移 `1~3` 填充 3 字节，`ts` 占 `4~7`；\n- `temp`（2B，需 2 字节对齐）：偏移 `8` 恰好是 2 的倍数，占 `8~9`；\n- `crc`（1B）：占 `10`；\n此时已用到 11 字节（`0~10`）。结构体最大成员对齐数为 4，尾部必须补齐到 4 的整数倍（补 1 字节在偏移 `11`），最终总大小为 **12 字节**。注意如果把 `id` 挪到 `temp` 后面与 `crc` 挨着（`ts, temp, id, crc`），总大小立刻从 12 字节压到 **8 字节**，零填充浪费！"
+    },
+    {
+      "id": "v2-c-aln-3",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "字节对齐",
+        "packed",
+        "非对齐访问",
+        "HardFault",
+        "Bootloader"
+      ],
+      "question": "在 Bootloader 串口升级协议中，你定义了紧凑帧头：\n```c\ntypedef struct __attribute__((packed)) {\n    uint8_t  sof;\n    uint32_t crc;\n} boot_hdr_t;\n```\n随后有同事把 `&hdr->crc` 传给需要 `const uint32_t *` 参数的校验函数。在 Cortex-M 平台上该做法的最大隐患及安全替代方案是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`packed` 会让结构体无法走 UART DMA 发送，必须删掉 `packed` 并手动补齐 3 字节 0"
+        },
+        {
+          "key": "B",
+          "text": "`crc` 字段会被 `packed` 自动按大端字节序排列，直接解引用会导致高低字节全部颠倒"
+        },
+        {
+          "key": "C",
+          "text": "`&hdr->crc` 指向的是编译器在栈上构造的临时副本，函数内读取会拿到随机未定义栈值"
+        },
+        {
+          "key": "D",
+          "text": "转普通 `uint32_t *` 丢未对齐标记，在 M0 或开对齐陷阱时 HardFault，宜用 `memcpy`"
+        }
+      ],
+      "answer": "D",
+      "explanation": "这是一个高级嵌入式面试官极爱追问的实战细节：当通过 `hdr->crc` 直接访问 `packed` 成员时，编译器知道它未对齐，在不支持非对齐访问的核上会自动拆成 4 次字节读取；但一旦你**把 `&hdr->crc` 赋给普通的 `uint32_t *p`**，编译器就丢失了“未对齐”标记，函数内部会放心地生成 32 位 `LDR` 甚至 `LDM` 指令！在 Cortex-M0/M0+ 上直接硬件 HardFault，在 Cortex-M4 上虽然普通 `LDR` 默认支持非对齐，但 `LDM`/`STM`/`LDRD` 或开启 `CCR.UNALIGN_TRP` 时照样触发 UsageFault/HardFault。最稳妥且零 UB 的做法是 `uint32_t crc; memcpy(&crc, &hdr->crc, sizeof(crc));`（编译器在 `-O2` 下会把它优化成最安全高效的指令序列），或者按字节移位拼装。\n\nA 错在 `packed` 就是为了匹配紧凑线协议，并非不能发；B 错在 `packed` 只消填充不改大小端；C 错在取到的是真实未对齐偏移地址，不是副本。"
+    },
+    {
+      "id": "v2-c-uni-1",
+      "category": "C语言核心",
       "type": "single",
       "difficulty": 2,
       "tags": [
         "union",
-        "大小计算"
-      ],
-      "question": "64 位系统下，`typedef union { double d; int k[5]; char c; } DATE;` 的 sizeof 结果是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "8"
-        },
-        {
-          "key": "B",
-          "text": "24"
-        },
-        {
-          "key": "C",
-          "text": "20"
-        },
-        {
-          "key": "D",
-          "text": "32"
-        }
-      ],
-      "answer": "B",
-      "explanation": "union 所有成员共用同一块内存，大小要同时满足：能容下最大的成员，且是最大对齐字节数的整数倍。\n\n- `k[5]` 占 5×4 = 20 字节，是最大成员\n- double 对齐要求 8 字节，20 向上取到 8 的倍数 → 24\n\n**对比 struct**：struct 是各成员空间叠加（还要对齐），union 是成员空间覆盖，同一时刻只存一个成员有效。"
-    },
-    {
-      "id": "kw-007",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "大小端",
-        "union"
-      ],
-      "question": "用 `union { short t; char b[2]; } u; u.t = 0x0102;` 判断字节序，在 x86 / 默认 ARM 的小端模式下，`b[0]` 的值是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "0x00"
-        },
-        {
-          "key": "B",
-          "text": "0x02"
-        },
-        {
-          "key": "C",
-          "text": "0x10"
-        },
-        {
-          "key": "D",
-          "text": "0x01"
-        }
-      ],
-      "answer": "B",
-      "explanation": "小端模式：数据的**低字节存放在低地址**。\n\n- 0x0102 的低字节是 0x02，b[0] 位于低地址，所以 b[0] = 0x02，b[1] = 0x01\n- 大端则相反，b[0] = 0x01\n\n记忆口诀：小端 = 小（低）字节在低地址，和我们写数字的习惯顺序相反。网络协议字节序规定为大端，所以 TCP/IP 里要走 htons/htonl 转换。"
-    },
-    {
-      "id": "kw-008",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "enum",
-        "枚举"
-      ],
-      "question": "`enum { a, b = 5, c, d = 4, e };` 中，e 的值是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "4"
-        },
-        {
-          "key": "B",
-          "text": "6"
-        },
-        {
-          "key": "C",
-          "text": "0"
-        },
-        {
-          "key": "D",
-          "text": "5"
-        }
-      ],
-      "answer": "D",
-      "explanation": "枚举规则：未显式赋值的成员，值等于**前一个成员加 1**；第一个成员默认从 0 开始。\n\n逐个推导：a=0，b=5，c=6，d=4，e=d+1=5。\n\n**注意**：枚举值允许重复（b 和 e 都是 5 合法），枚举本质是 int 常量，没有独立的类型检查强度。"
-    },
-    {
-      "id": "kw-009",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "宏",
-        "typedef",
-        "指针"
-      ],
-      "question": "下面代码中 a 和 b 的实际类型分别是？\n\n```c\n#define MY_PTR int*\nMY_PTR a, b;\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "编译错误"
-        },
-        {
-          "key": "B",
-          "text": "都是 int"
-        },
-        {
-          "key": "C",
-          "text": "都是 int*"
-        },
-        {
-          "key": "D",
-          "text": "a 是 int*，b 是 int"
-        }
-      ],
-      "answer": "D",
-      "explanation": "宏是**纯文本替换**，展开后变成：\n\n```c\nint* a, b;   // * 只修饰 a，b 只是普通 int\n```\n\n换成 typedef 才是两个都为指针：\n\n```c\ntypedef int* MY_PTR;\nMY_PTR a, b;  // a、b 都是 int*\n```\n\n**陷阱**：这是 `#define` 和 typedef 最经典的区别题，宏不做语法理解，typedef 是真正的类型别名。"
-    },
-    {
-      "id": "kw-010",
-      "category": "C语言",
-      "type": "multiple",
-      "difficulty": 3,
-      "tags": [
-        "const",
-        "常量指针"
-      ],
-      "question": "对于 `const int *const p;`，下列说法正确的有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "被指向的那个变量本身一定是常量，任何方式都改不了"
-        },
-        {
-          "key": "B",
-          "text": "p 本身不能再改指向别的变量"
-        },
-        {
-          "key": "C",
-          "text": "p 可以改指向，只是数据只读"
-        },
-        {
-          "key": "D",
-          "text": "不能通过 p 修改它所指向的数据"
-        }
-      ],
-      "answer": [
-        "B",
-        "D"
-      ],
-      "explanation": "两个 const 双重限制：\n\n- 左边的 const 修饰 `*p`：不能通过 p 改数据\n- 右边的 const 修饰 p：指针本身只读\n\n口诀：**左定值，右定向**。\n\nD 是易错陷阱：const 限制的只是「通过 p 访问」这条路径，如果原变量不是 const，用另一个普通指针仍能修改它。\n\n```c\nint x = 10;\nconst int *const p = &x;\nint *q = &x;\n*q = 20;  // 合法，x 确实变了\n```"
-    },
-    {
-      "id": "kw-011",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "extern",
-        "链接",
-        "头文件"
-      ],
-      "question": "头文件中写了 `extern int a = 30;`，该头文件被三个 .c 文件包含，编译链接时会怎样？",
-      "options": [
-        {
-          "key": "A",
-          "text": "正常工作，a 只初始化一次"
-        },
-        {
-          "key": "B",
-          "text": "链接报错 multiple definition"
-        },
-        {
-          "key": "C",
-          "text": "编译器自动合并成一个定义"
-        },
-        {
-          "key": "D",
-          "text": "只有警告，不影响运行"
-        }
-      ],
-      "answer": "B",
-      "explanation": "extern 声明一旦带了初始化，就不再是声明而是**定义**，每个包含该头文件的源文件都生成一份 a，链接时冲突。\n\n正确分工：\n\n```c\n// main.c 里定义\nint a = 30;\n\n// common.h 里声明，不初始化\nextern int a;\n```\n\n**考点**：声明不分配存储空间，定义才分配；extern 的作用是告诉编译器「这个变量在别的文件定义，别再给我开空间」。"
-    },
-    {
-      "id": "kw-012",
-      "category": "C语言",
-      "type": "text",
-      "difficulty": 1,
-      "tags": [
-        "static",
-        "存储期"
-      ],
-      "question": "函数内的 static 局部变量和普通局部变量最关键的区别是什么？（用自己的话答核心点即可）",
-      "options": null,
-      "answer": [
-        "只初始化一次",
-        "初始化一次",
-        "生命周期到程序结束"
-      ],
-      "explanation": "static 局部变量的三个特征：\n\n1. **只初始化一次**，下次进函数保留上一次的值，有「记忆」\n2. 生命周期从第一次调用延续到整个程序结束，不随函数返回销毁\n3. 存储在静态数据段（.data/.bss），普通局部变量在栈上\n\n另外两个 static 用法：修饰全局变量/函数时，把它们的作用域限制在**本文件**，外部文件无法链接访问，避免命名冲突。\n\n**面试官视角**：常追问「static 变量存哪、什么时候初始化」，答数据段、main 之前完成初始化即可。"
-    },
-    {
-      "id": "kw-013",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "sizeof",
-        "strlen"
-      ],
-      "question": "`char str[10] = \"hello\";` 中，`sizeof(str)` 和 `strlen(str)` 分别是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "5，10"
-        },
-        {
-          "key": "B",
-          "text": "10，5"
-        },
-        {
-          "key": "C",
-          "text": "6，5"
-        },
-        {
-          "key": "D",
-          "text": "10，6"
-        }
-      ],
-      "answer": "B",
-      "explanation": "两者本质不同：\n\n- **sizeof** 是关键字，编译期计算整个数组占用的内存，10 字节\n- **strlen** 是库函数，运行期从首地址数到第一个 `\\0`，hello 是 5\n\n**陷阱**：数组退化成指针后（比如传给函数），sizeof 拿到的是指针大小而不是数组大小，这是高频错误。"
-    },
-    {
-      "id": "kw-014",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "sizeof",
-        "编译期"
-      ],
-      "question": "下面代码的输出是？\n\n```c\nint a = 2;\nprintf(\"%d,\", sizeof(a++));\nprintf(\"%d\", a);\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "编译错误"
-        },
-        {
-          "key": "B",
-          "text": "4,2"
-        },
-        {
-          "key": "C",
-          "text": "4,3"
-        },
-        {
-          "key": "D",
-          "text": "2,3"
-        }
-      ],
-      "answer": "B",
-      "explanation": "sizeof 在编译期只确定表达式结果类型的大小，**括号里的表达式不会真正执行**，所以 a++ 不发生，a 仍然是 2。\n\n可变长度数组（VLA）是例外：VLA 的 sizeof 要运行期计算，但本题 a++ 是 int 表达式，不涉及 VLA。"
-    },
-    {
-      "id": "kw-015",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "指针",
+        "联合体",
+        "字节对齐",
         "sizeof"
       ],
-      "question": "32 位系统下，`int *p;` 定义后 `sizeof(p)` 的结果是？",
+      "question": "在 32 位默认对齐平台下，定义联合体 `union pkt_u { uint8_t raw[9]; uint32_t word; };`。关于 `sizeof(union pkt_u)` 及内存特征，正确的是？",
       "options": [
         {
           "key": "A",
-          "text": "取决于 int 大小"
+          "text": "大小为 12 字节，既要能容纳最大成员，又须向上对齐到最大对齐数 4 的整数倍"
         },
         {
           "key": "B",
-          "text": "8"
+          "text": "大小为 13 字节，因为 `raw` 和 `word` 分别占用相邻内存并按 1 字节紧凑排列"
         },
         {
           "key": "C",
-          "text": "4"
+          "text": "大小为 16 字节，因为数组成员与 `uint32_t` 成员各自按 8 字节边界独立对齐"
         },
         {
           "key": "D",
-          "text": "1"
+          "text": "大小为 9 字节，因为联合体总大小严格等于其最大成员 `raw[9]` 的字节数"
+        }
+      ],
+      "answer": "A",
+      "explanation": "联合体（`union`）的经典易错坑就是只记住了“大小等于最大成员”，却忘了**尾部对齐规则**！如果定义了 `union pkt_u arr[2]`，为了保证第二个元素的 `word`（`uint32_t`）依然落在 4 字节对齐地址上，联合体的总大小必须同时满足两个条件：① ≥ 最大成员大小（9 字节）；② 是所有成员最大对齐数（4 字节）的整数倍。把 9 向上取整到 4 的倍数，就是 **12 字节**。\n\nD 漏掉了尾部对齐；B 把 `union` 当成了 `struct` 叠加；D 凭空编造了 8 字节对齐。"
+    },
+    {
+      "id": "v2-c-uni-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "union",
+        "大小端",
+        "STM32",
+        "代码推演"
+      ],
+      "question": "在 STM32F407（小端模式）上运行如下代码，输出结果是？\n```c\nunion {\n    uint32_t u32;\n    uint8_t  b[4];\n} u;\nu.u32 = 0x12345678U;\nprintf(\"%02X %02X\", u.b[0], u.b[3]);\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "`78 12`"
+        },
+        {
+          "key": "B",
+          "text": "`12 78`"
+        },
+        {
+          "key": "C",
+          "text": "`78 56`"
+        },
+        {
+          "key": "D",
+          "text": "`56 34`"
+        }
+      ],
+      "answer": "A",
+      "explanation": "小端模式（Little-Endian）口诀：**低字节存低地址**。对于 `0x12345678`，最低有效字节 `0x78` 存放在联合体起始最低地址 `b[0]`，往高地址依次是 `b[1]=0x56`、`b[2]=0x34`、`b[3]=0x12`。因此 `u.b[0]` 为 `78`，`u.b[3]` 为 `12`。利用联合体写一个 `is_little_endian()` 判定函数，是嵌入式 C 笔试最常考的手撕小题之一。\n\nB 是大端模式（网络字节序）的排布结果；D 和 C 混淆了高低半字的位置。"
+    },
+    {
+      "id": "v2-c-uni-3",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "大小端",
+        "BH1750",
+        "I2C",
+        "协议解析",
+        "类型强转"
+      ],
+      "question": "在 STM32F103（小端）采集光照传感器 BH1750 时，I2C 连续读回 2 字节到 `uint8_t buf[2]`，数据手册注明 `buf[0]` 为高字节（MSB）、`buf[1]` 为低字节（LSB），实测 `buf[0]=0x01, buf[1]=0x20`（真实原始值应为 `0x0120`）。若直接执行 `uint16_t raw = *(uint16_t *)buf;`，拿到的值及正确写法是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "拿到 `0x0020`，因小端 CPU 在强转 `uint16_t *` 时会自动截断高字节 `buf[0]`"
+        },
+        {
+          "key": "B",
+          "text": "拿到 `0x0210`，因 I2C 总线按低位先传（LSB First）导致每个字节内部比特反转"
+        },
+        {
+          "key": "C",
+          "text": "拿到 `0x2001`，因大小端颠倒且有对齐风险，应写 `((uint16_t)buf[0]<<8)|buf[1]`"
+        },
+        {
+          "key": "D",
+          "text": "拿到 `0x0120`，但需加 `volatile` 防止编译器把两次 I2C 字节读取指令重排"
         }
       ],
       "answer": "C",
-      "explanation": "指针变量存放的是内存地址，32 位系统地址宽度 32 位，任何类型的指针都占 4 字节；64 位系统则是 8 字节。\n\n**易错点**：`sizeof(p)` 看指针本身，`sizeof(*p)` 看指向的数据类型，二者不要混淆。"
+      "explanation": "传感器（BH1750、AHT20、MPU6050）和网络报文普遍采用**大端序（高字节先发、落到 `buf[0]`）**，而 STM32 是小端架构，按 `*(uint16_t *)buf` 读取时会把低地址 `buf[0]=0x01` 当低字节、高地址 `buf[1]=0x20` 当高字节，结果拼出错误的 `0x2001`（光照值瞬间暴涨 28 倍！）。此外如果 `buf` 恰巧落在奇数地址，强转 `uint16_t *` 还有严格别名与非对齐隐患。用移位拼装 `((uint16_t)buf[0] << 8) | buf[1]`（注意先强转 `uint16_t` 再左移，防 16 位平台溢出）既彻底无关 CPU 大小端，又完全安全无对齐问题。\n\nD 错在大小端根本不匹配；A 错在强转不会截断；B 错在 I2C 标准协议是 **MSB First（高位先传）**，字节内部比特并没有反转（UART 才是 LSB First）。"
     },
     {
-      "id": "kw-016",
-      "category": "C语言",
-      "type": "multiple",
+      "id": "v2-c-bit-1",
+      "category": "C语言核心",
+      "type": "single",
       "difficulty": 2,
       "tags": [
-        "switch",
-        "case穿透"
+        "位运算",
+        "寄存器",
+        "UB",
+        "有符号左移"
       ],
-      "question": "关于 switch-case 语句，下列说法正确的有？",
+      "question": "在 32 位嵌入式 C 代码中，想设置某控制寄存器的最高位（bit31），老工程师强烈要求写 `REG |= (1U << 31);` 而禁止写 `REG |= (1 << 31);`。最根本的技术依据是？",
       "options": [
         {
           "key": "A",
-          "text": "case 没有 break 会穿透，继续执行后续 case 的语句"
+          "text": "`1 << 31` 在 32 位机上结果恒为 `0xFFFFFFFF`，会把寄存器所有 32 位全部置 1"
         },
         {
           "key": "B",
-          "text": "default 子句必须写在所有 case 之后"
+          "text": "字面量 `1` 默认是 `uint8_t` 类型，左移 31 位会全部移出并得到全 0 掩码"
         },
         {
           "key": "C",
-          "text": "case 后面必须是整型常量，不能是运行期变量"
+          "text": "不加 `U` 后缀会导致编译器生成浮点移位指令，在无 FPU 的 STM32F103 上直接崩溃"
         },
         {
           "key": "D",
-          "text": "switch 表达式不能是 float / double"
+          "text": "字面量 `1` 默认是有符号 `int`，左移进入符号位（bit31）在 C 标准中属未定义行为"
+        }
+      ],
+      "answer": "D",
+      "explanation": "不带后缀的十进制整数 `1` 类型是**有符号 `int`**（32 位系统上范围为 `-2^31 ~ 2^31 - 1`）。ISO C 标准明确规定：对有符号正整数左移时，如果结果超出了该类型能表示的最大正数（`1 << 31` 等于 `2^31`，溢入符号位），属于**未定义行为（UB）**。在高优化级别下或静态检查工具（MISRA-C、Keil/GCC `-Wshift-overflow`）中这会引发隐患或告警；加上 `U` 后缀变为无符号 `unsigned int`，按模 `2^32` 运算定义清晰、结果严格等于 `0x80000000U`。翻开 STM32 标准库或 HAL 库头文件，所有位掩码宏无一例外都是 `1U << n` 或 `0x1UL << n`。\n\nB 错在整数字面量默认至少是 `int` 不是 `uint8_t`；C 错在整数运算与 FPU 无关；A 错在那是混淆了有符号右移算术扩展和左移。"
+    },
+    {
+      "id": "v2-c-bit-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "位运算",
+        "寄存器配置",
+        "掩码",
+        "优先级"
+      ],
+      "question": "在 STM32 外设驱动中，需要把 32 位寄存器 `REG` 的 `bit[7:4]` 修改为 `0xA`（二进制 `1010`），同时严格保持其余 28 位不变。下列写法唯一完全正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`REG = (REG & ~(0xFU << 4)) | (0xAU << 4);`"
+        },
+        {
+          "key": "B",
+          "text": "`REG |= (0xAU << 4);`"
+        },
+        {
+          "key": "C",
+          "text": "`REG = (REG & (~0xFU << 4)) | (0xAU << 4);`"
+        },
+        {
+          "key": "D",
+          "text": "`REG = (REG & ~(0xAU << 4)) | (0xAU << 4);`"
+        }
+      ],
+      "answer": "A",
+      "explanation": "修改寄存器的多比特字段，铁律是**“先用全 1 宽度掩码清零，再按位或写入新值”**。4 个比特的宽度掩码是 `0xFU`（`1111`），左移 4 位得到 `0x000000F0U`，按位取反得 `0xFFFFFF0FU`，与 `REG` 相与即可把 `bit[7:4]` 干净清零且其余 28 位丝毫不动，最后再 `| (0xAU << 4)` 写入 `1010`。\n\n三个干扰项全是实战高频翻车写法：B 忘了先清零，若原来 `bit[7:4]` 是 `0x5`，或完变成 `0xF` 而不是 `0xA`；B 清零掩码写成了 `0xA`（只清了 bit7 和 bit5，原来 bit6/bit4 的 1 残留下来）；C 极其阴险——`~` 优先级高于 `<<`，`~0xFU` 是 `0xFFFFFFF0U`，再左移 4 位变成 `0xFFFFFF00U`，把 `bit[3:0]` 也全给误清零了！"
+    },
+    {
+      "id": "v2-c-bit-3",
+      "category": "C语言核心",
+      "type": "multiple",
+      "difficulty": 3,
+      "tags": [
+        "位运算",
+        "BSRR",
+        "ODR",
+        "原子操作",
+        "STM32"
+      ],
+      "question": "在 STM32F407 + FreeRTOS 多任务或中断环境中，需要把 `GPIOA` 的 Pin5 拉高（同时另一个高优先级中断也在操作 `GPIOA` 的 Pin6）。对比 `GPIOA->ODR |= (1U << 5);` 与 `GPIOA->BSRR = (1U << 5);`，以下说法正确的有？（多选）",
+      "options": [
+        {
+          "key": "A",
+          "text": "`BSRR` 只需单次 32 位写操作，硬件仅置位对应为 1 的引脚，天然原子且无需关中断"
+        },
+        {
+          "key": "B",
+          "text": "`BSRR` 写 0 的比特位会自动把对应引脚拉低，因此必须先读出 `BSRR` 再做按位或"
+        },
+        {
+          "key": "C",
+          "text": "要原子拉低 Pin5 时，向 `BSRR` 的高 16 位对应位写 1（即 `1U << (5 + 16)`）即可"
+        },
+        {
+          "key": "D",
+          "text": "`ODR |=` 需经历读-改-写三步，若期间中断改了 Pin6，主任务回写时会覆盖掉 Pin6 的状态"
         }
       ],
       "answer": [
@@ -600,6687 +999,1351 @@ window.QUESTION_DATA = {
         "C",
         "D"
       ],
-      "explanation": "D 错：default 只是没有 case 命中时的兜底，语法上可以放在任何位置，习惯上才写最后。\n\n穿透特性有时是故意利用的（多个 case 共用一段处理逻辑），但更多时候是漏写 break 的 bug，面试写代码时要主动说明。"
+      "explanation": "这就是把 C 语言位运算和 STM32 硬件设计打通的经典例子：`ODR |= (1U << 5)` 在 CPU 层面是 `LDR → ORR → STR` 三条指令，如果高优先级 ISR（比如你的声光报警或 SPI 片选控制）恰好插在 `LDR` 和 `STR` 之间修改了同组 `GPIOA` 的 Pin6，等主任务执行 `STR` 时就会拿旧快照把 Pin6 覆盖还原！ST 工程师专门设计了 `BSRR`（Bit Set/Reset Register）：低 16 位写 1 置高、高 16 位写 1 置低，**写 0 硬件完全忽略不产生任何效果**，所以单条 `STR` 就能原子操作任意单个引脚，不需要读-改-写，也无需关中断。HAL 库的 `HAL_GPIO_WritePin()` 底层正是直接写 `BSRR`。\n\nB 错在把 `BSRR` 的“写 0 无效”特性说反了，且 `BSRR` 本身是只写寄存器，根本不需要也不能靠先读后或来用。"
     },
     {
-      "id": "kw-017",
-      "category": "C语言",
+      "id": "v2-c-int-1",
+      "category": "C语言核心",
       "type": "single",
-      "difficulty": 1,
+      "difficulty": 2,
       "tags": [
-        "短路求值"
+        "隐式转换",
+        "有符号无符号",
+        "整数提升"
       ],
-      "question": "`int a = 2, b = 3; if (a > 0 || b++ > 2) { }` 执行后 b 的值是？",
+      "question": "在 32 位系统上运行如下代码，输出结果是什么？\n```c\nint a = -1;\nunsigned int b = 1;\nif (a < b) printf(\"A\");\nelse       printf(\"B\");\n```",
       "options": [
         {
           "key": "A",
-          "text": "3"
+          "text": "输出 `B`，因 `int` 隐式转无符号，`-1` 变成极大正数 `0xFFFFFFFFU`"
         },
         {
           "key": "B",
-          "text": "未定义"
+          "text": "输出结果不确定，取决于目标 CPU 底层硬件采用原码、反码还是补码来表示有符号负数"
         },
         {
           "key": "C",
-          "text": "5"
+          "text": "输出 `A`，因为数学上 `-1` 小于 `1`，同秩整数比较时默认优先按有符号规则计算"
         },
         {
           "key": "D",
-          "text": "4"
+          "text": "编译阶段直接报错，标准 C 语法严格禁止有符号整型与无符号整型直接做大小关系比较"
         }
       ],
       "answer": "A",
-      "explanation": "`||` 短路规则：左边已经为真，整个逻辑或必然成立，**右边表达式根本不执行**，所以 b++ 不发生，b 保持 3。\n\n实际工程意义：把有副作用的表达式放在 `||` 右侧要小心，它可能不被执行；常写的 `if (p != NULL && p->x)` 正是利用短路避免空指针解引用。"
+      "explanation": "记住 C 语言的**寻常算术转换（Usual Arithmetic Conversions）**铁律：当相同等级的 `int` 和 `unsigned int` 混在一起运算或比较时，**有符号数向无符号数看齐**！`-1` 转成 32 位 `unsigned int` 变成 `4294967295`（`0xFFFFFFFFU`），显然远大于 `1`，所以 `a < b` 为假，输出 `B`。日常写代码最容易踩雷的是 `if (len < sizeof(buf))`——`sizeof` 返回无符号 `size_t`，一旦 `len` 是返回错误码 `-1` 的 `int`（例如 `recv()` 或 `aht20_read()` 返回 `-1`），`-1 < sizeof(buf)` 居然判断为假！\n\nC 错把转换方向搞反；D 错在 C 语言只给警告（开 `-Wsign-compare`）不会报错；B 错在无符号转换按模 `2^N` 标准定义，结果在所有平台上严格确定。"
     },
     {
-      "id": "kw-018",
-      "category": "C语言",
+      "id": "v2-c-int-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "无符号回绕",
+        "定时超时",
+        "SysTick",
+        "隐式转换"
+      ],
+      "question": "在你的 STM32F103 裸机环境监测系统中，`uint32_t g_ms_tick` 每 1ms 自增一次，约 49.7 天会从 `0xFFFFFFFFU` 回绕到 `0`。假设要判断是否已过 `timeout = 250U` ms，下列哪种写法在 `g_ms_tick` 发生 32 位溢出回绕时依然严格正确？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`if (g_ms_tick - timeout >= start)`"
+        },
+        {
+          "key": "B",
+          "text": "`if ((int32_t)g_ms_tick - (int32_t)start >= (int32_t)timeout)`"
+        },
+        {
+          "key": "C",
+          "text": "`if ((uint32_t)(g_ms_tick - start) >= timeout)`"
+        },
+        {
+          "key": "D",
+          "text": "`if (g_ms_tick >= start + timeout)`"
+        }
+      ],
+      "answer": "C",
+      "explanation": "你在简历中做了 72 小时连续稳定性测试，而工业设备往往要跑几个月，**32 位无符号减法天然抗回绕**是嵌入式时间片调度的必考基石。假设 `start = 0xFFFFFF00U`，经过 256ms 后 `g_ms_tick` 回绕成 `0x00000000U`：无符号减法 `(uint32_t)(0x00000000U - 0xFFFFFF00U)` 按模 `2^32` 运算精确等于 `0x100U`（256 ≥ 250），判定完全准确！只要真实经过的时间小于 `2^32` ms，B 永远不会误判。\n\n三个干扰项在回绕瞬间全会翻车：D 在 `start + timeout` 提前溢出变成小正数（如 `0x000000FA`）时，此时 `g_ms_tick = 0xFFFFFF01` 立刻满足 `>=` 导致**瞬间误触发超时**；C 做有符号减法在跨 `0x7FFFFFFF → 0x80000000` 处可能产生有符号溢出（UB）；D 当 `g_ms_tick < timeout`（刚回绕完 0~249ms 内）时，`g_ms_tick - timeout` 会下溢成极大正数导致立刻误判。"
+    },
+    {
+      "id": "v2-c-int-3",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "无符号下溢",
+        "循环死循环",
+        "DMA分块",
+        "Bootloader"
+      ],
+      "question": "在 STM32F407 分块刷 ST7789 屏幕（避开 DMA `NDTR` 65535 上限）时，写出下面循环，结果屏幕卡死且程序跑飞：\n```c\nuint32_t remain = 76800; // 240 * 320 半字\nwhile (remain > 0) {\n    uint16_t chunk = 60000;\n    dma_send_halfwords(p, chunk);\n    p += chunk;\n    remain -= chunk;\n}\n```\n导致死循环与越界访问的直接原因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`p += chunk` 每次只加 1 字节而不是半字，导致 DMA 重复发送同一片显存区"
+        },
+        {
+          "key": "B",
+          "text": "`uint16_t chunk = 60000` 超出了 16 位整型上限 32767，导致 `chunk` 变为负数并死循环"
+        },
+        {
+          "key": "C",
+          "text": "`remain` 为 `uint32_t` 而 `chunk` 为 `uint16_t`，两者相减时 `remain` 会被截断为 16 位"
+        },
+        {
+          "key": "D",
+          "text": "第二轮循环 `remain` 为 16800 却减去了 60000，无符号数下溢为 `4294924096`，导致无限越界发送"
+        }
+      ],
+      "answer": "D",
+      "explanation": "第一轮循环发完 60000 半字后，`remain = 16800`；第二轮没有取 `chunk = (remain > 60000) ? 60000 : remain;`，直接又发 60000 并执行 `remain -= 60000`。因为 `remain` 是无符号 `uint32_t`，它不会变成 `-43200` 结束循环，而是**无符号下溢成 `0xFFFF5740U`（42.9 亿）**！于是 `while (remain > 0)` 永远为真，`p` 指针一路越界扫穿整个 SRAM/外设地址空间直到触发 HardFault。同类错误还有倒序循环 `for (uint32_t i = n - 1; i >= 0; i--)`——`i` 永远 `>= 0`，必死循环。\n\nB 错在 `uint16_t` 上限是 65535 不是 32767；C 错在整数运算向更宽类型 `uint32_t` 提升不会截断；A 错在如果 `p` 是 `uint16_t *`，`p += chunk` 正好步进 `chunk` 个半字。"
+    },
+    {
+      "id": "v2-c-ops-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "运算符优先级",
+        "位运算",
+        "状态位校验",
+        "AHT20"
+      ],
+      "question": "在校验 AHT20 温湿度传感器的状态字节 `status`（bit7 为 1 表示忙、bit3 为 1 表示已校准）时，某行代码写成：\n```c\nif (status & 0x08 == 0x08)\n```\n当 `status = 0x18`（bit3 已置 1）时，该 `if` 条件的真实求值结果及原因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "为假（0），因为 `0x18` 的 bit4 为 1 导致 `status & 0x08` 的结果等于 `0x18` 而非 `0x08`"
+        },
+        {
+          "key": "B",
+          "text": "为真（1），因为 `==` 与 `&` 同级且从左到右结合，等价于 `(status & 0x08) == 0x08`"
+        },
+        {
+          "key": "C",
+          "text": "为假（0），因为 `==` 优先级高于 `&`，实际按 `status & (0x08 == 0x08)` 即 `0x18 & 1` 求值"
+        },
+        {
+          "key": "D",
+          "text": "为真（1），因为按位与 `&` 优先级高于 `==`，先算 `0x18 & 0x08` 再与 `0x08` 相等比较"
+        }
+      ],
+      "answer": "C",
+      "explanation": "这是 C 语言创始人 Dennis Ritchie 本人都承认的“历史设计遗留大坑”：**关系运算符（`==`, `!=`, `<`, `>`）的优先级高于按位与/异或/或（`&`, `^`, `|`）**！因此 `status & 0x08 == 0x08` 被编译器解析为 `status & (0x08 == 0x08)` → `status & 1`，它居然在检查 **bit0** 而不是 **bit3**！代入 `status = 0x18`（二进制 `0001_1000`），`0x18 & 1 == 0`，结果完全判反！你在做 AHT20 状态位校验加固把首读成功率从 30% 拉到 98% 时，位掩码判断一律必须加括号：`if ((status & 0x08U) == 0x08U)`。\n\nD 和 B 都记反了优先级表；A 算错了按位与结果，`0x18 & 0x08` 本应等于 `0x08`。"
+    },
+    {
+      "id": "v2-c-ops-2",
+      "category": "C语言核心",
       "type": "single",
       "difficulty": 2,
       "tags": [
         "短路求值",
-        "逻辑与"
+        "自增",
+        "空指针保护",
+        "代码推演"
       ],
-      "question": "`int a = 2, b = 3; if (a > 5 && b++ > 2) { }` 执行后 b 的值是？",
+      "question": "运行下面代码段后，变量 `a`、`b`、`c` 的最终值依次是？\n```c\nint a = 0, b = 1, c = 2;\nif (a++ && ++b || c++)\n    b += 10;\n```",
       "options": [
         {
           "key": "A",
-          "text": "4"
+          "text": "`a=0, b=11, c=3`"
         },
         {
           "key": "B",
-          "text": "5"
+          "text": "`a=1, b=11, c=2`"
         },
         {
           "key": "C",
-          "text": "3"
+          "text": "`a=1, b=12, c=3`"
         },
         {
           "key": "D",
-          "text": "2"
+          "text": "`a=1, b=11, c=3`"
         }
       ],
-      "answer": "C",
-      "explanation": "`&&` 短路规则：左边为假，整个逻辑与必然不成立，右边不执行，b 不自增。\n\n总结：`||` 左真则停，`&&` 左假则停。"
+      "answer": "D",
+      "explanation": "`&&` 优先级高于 `||`，所以条件等价于 `(a++ && ++b) || (c++)`。第一步算 `a++`：后缀自增返回旧值 `0`（同时 `a` 变为 `1`）；因为左操作数为假，`&&` 发生**短路求值**，右侧 `++b` 根本不执行（`b` 保持 `1`），整个 `(a++ && ++b)` 得 `0`。第二步由于 `||` 左侧为假，继续算右侧 `c++`：返回旧值 `2`（非零即真，同时 `c` 变为 `3`），条件成立执行 `b += 10`，最终 `b = 11`。所以结果是 `a=1, b=11, c=3`。工程上最经典的短路用法就是 `if (dev != NULL && dev->ready)`——左边为假时不执行右边，彻底避免解引用空指针。\n\nC 忘了 `&&` 短路导致把 `++b` 算进去了；A 忘了 `a++` 虽然返回 0 但副作用已让 `a` 变成 1；B 误以为 `||` 被短路没执行 `c++`。"
     },
     {
-      "id": "kw-019",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "前置++",
-        "后置++"
-      ],
-      "question": "关于前置 `++i` 和后置 `i++`，下列说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "后置永远比前置快"
-        },
-        {
-          "key": "B",
-          "text": "两者在任何情况下完全等价"
-        },
-        {
-          "key": "C",
-          "text": "内置类型几乎无差别；C++ 自定义类型（迭代器）前置更高效"
-        },
-        {
-          "key": "D",
-          "text": "后置不需要临时对象，直接返回引用"
-        }
-      ],
-      "answer": "C",
-      "explanation": "后置 ++ 要先保存旧值副本再自增，前置直接自增并返回自身引用。\n\n对 int 这种内置类型编译器会优化掉差异；但 STL 迭代器、智能指针的后置版本必须构造临时对象，所以 STL 代码规范一律写 `++it`。"
-    },
-    {
-      "id": "kw-020",
-      "category": "C语言",
+      "id": "v2-c-ops-3",
+      "category": "C语言核心",
       "type": "single",
       "difficulty": 3,
       "tags": [
-        "左值",
-        "右值",
-        "i++"
+        "序列点",
+        "未定义行为",
+        "自增",
+        "跨编译器移植"
       ],
-      "question": "`i++ = 5;` 为什么编译不通过？",
+      "question": "某段老代码里写了 `int i = 1; int k = (i++) + (++i);` 以及 `tx_buf[i] = i++;`。在 Keil ARMCC 下“看起来能跑”，但迁移到 GCC `-O2` 后结果完全不同。最准确的解释是？",
       "options": [
         {
           "key": "A",
-          "text": "赋值号左边不允许出现表达式"
+          "text": "C 标准规定加法严格从左到右求值，GCC `-O2` 违反标准导致结果异常，应降为 `-O0`"
         },
         {
           "key": "B",
-          "text": "变量 i 没有声明"
+          "text": "加上括号 `(i++) + (++i)` 即可插入序列点，出问题的只有没加括号的 `tx_buf[i] = i++`"
         },
         {
           "key": "C",
-          "text": "i++ 返回的是保存旧值的临时副本（右值），不能被赋值"
+          "text": "同一变量在两个序列点之间被修改多次或既修改又无序读取，属未定义行为（UB），不可依赖求值顺序"
         },
         {
           "key": "D",
-          "text": "C 语言不支持自增运算符"
+          "text": "只要把 `i` 声明为 `volatile int i`，编译器就会强制按从左到右顺序执行并保证跨平台一致"
         }
       ],
       "answer": "C",
-      "explanation": "左值是有确定存储位置、可以被赋值的表达式；右值是临时数据。\n\n- `i++` 返回自增前的临时副本，是右值，不能放赋值号左边\n- `++i` 返回变量自身的引用，是左值，`++i = 5` 可以编译\n\n**大厂考点**：左值/右值的区分是理解 C++ 移动语义、右值引用的基础。"
+      "explanation": "C 语言只对极少数运算符定义了**序列点（Sequence Point）**和求值顺序——主要是 `&&`、`||`、`?:`、逗号 `,` 和完整表达式末尾的 `;`。对于 `+`、`-`、`=` 和函数参数列表 `f(i++, i++)`，标准**不规定**左右操作数谁先求值；在一个序列点之间对同一个标量 `i` 修改超过一次（`(i++) + (++i)`），或者修改的同时又用于非确定值的目的（`tx_buf[i] = i++`），都属于**未定义行为（UB）**。不同编译器、不同优化级别生成不同结果完全合法，唯一正确的做法是拆成两条清晰语句。\n\nA 错在 `+` 并没有从左到右的求值保证；B 是极常见误区——**括号只改变结合性，不产生序列点**；D 错在 `volatile` 也无法把 UB 变成有定义行为。"
     },
     {
-      "id": "kw-021",
-      "category": "C语言",
-      "type": "multiple",
-      "difficulty": 2,
-      "tags": [
-        "局部变量",
-        "全局变量",
-        "屏蔽"
-      ],
-      "question": "关于局部变量与全局变量同名，下列说法正确的有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "全局变量在该函数内永远无法访问"
-        },
-        {
-          "key": "B",
-          "text": "同名本身属于语法错误，编译不通过"
-        },
-        {
-          "key": "C",
-          "text": "函数内局部变量会屏蔽同名全局变量，默认操作的是局部变量"
-        },
-        {
-          "key": "D",
-          "text": "函数内可用块级 extern 声明重新引用全局变量"
-        }
-      ],
-      "answer": [
-        "C",
-        "D"
-      ],
-      "explanation": "C 允许同名，靠作用域就近原则屏蔽，C 错；D 错，可通过下面的方式访问全局：\n\n```c\nint a = 20;          // 全局\nvoid f() {\n    int a = 10;      // 局部\n    {\n        extern int a; // 指向全局 a\n        printf(\"%d\", a);\n    }\n}\n```\n\n**陷阱**：同名屏蔽是真实工程里隐蔽 bug 的来源，规范做法是命名上区分（如全局加 g_ 前缀）。"
-    },
-    {
-      "id": "kw-022",
-      "category": "C语言",
+      "id": "v2-c-mac-1",
+      "category": "C语言核心",
       "type": "single",
       "difficulty": 2,
       "tags": [
-        "字符指针",
-        "字符串常量"
+        "宏定义",
+        "typedef",
+        "指针类型",
+        "预处理"
       ],
-      "question": "执行 `char *s = \"hello\"; s[0] = 'W';` 最可能的结果是？",
+      "question": "对比下面两组指针类型别名写法，关于变量 `a`、`b`、`c`、`d` 的真实类型，判断正确的是？\n```c\n#define P_U8 uint8_t *\ntypedef uint8_t *u8_ptr_t;\n\nP_U8 a, b;\nu8_ptr_t c, d;\n```",
       "options": [
         {
           "key": "A",
-          "text": "正常修改为 Wello"
+          "text": "`a, b, c, d` 全部是 `uint8_t *` 指针类型，两种写法在语义上完全等价"
         },
         {
           "key": "B",
-          "text": "编译器静默忽略修改"
+          "text": "`a, b` 都是 `uint8_t *` 指针，而 `d` 因为未加 `*` 退化为 `uint8_t` 变量"
         },
         {
           "key": "C",
-          "text": "运行时段错误，字符串常量位于只读存储区"
+          "text": "`a, c, d` 是 `uint8_t *` 指针，而 `b` 只是普通的 `uint8_t` 字节变量"
         },
         {
           "key": "D",
-          "text": "编译期直接报错"
+          "text": "`P_U8 a, b;` 会在编译阶段直接报错，因为宏展开不允许同时声明多个变量"
         }
       ],
       "answer": "C",
-      "explanation": "`char *s = \"hello\"` 指向的是字符串字面量，链接时放在只读数据段，写入触发访问违例。\n\n对比可修改的写法：\n\n```c\nchar s[] = \"hello\";  // 数组在栈上拷贝一份，可改\ns[0] = 'W';          // 合法\n```\n\n现代编译器会对 `char *s = \"hello\"` 给警告，规范写法是 `const char *s = \"hello\"`。"
+      "explanation": "`#define` 只是预处理阶段的纯文本机械替换，根本不懂 C 语法，所以 `P_U8 a, b;` 展开后就是 `uint8_t * a, b;`——`*` 只结合在 `a` 上，`b` 悄无声息地变成了普通 `uint8_t` 变量！而 `typedef` 是在编译阶段给类型起真正的别名，作为整体类型说明符修饰整条声明，因此 `c` 和 `d` 都是货真价实的 `uint8_t *`。此外 `typedef` 还遵守作用域规则且能参与类型检查，给函数指针、结构体起别名时一律应优先用 `typedef`。\n\nA 和 B 把两者的行为完全记混；D 错在展开后的 `uint8_t * a, b;` 是合法 C 语法，编译器连报错都不会，坑埋得更深。"
     },
     {
-      "id": "kw-023",
-      "category": "C语言",
+      "id": "v2-c-mac-2",
+      "category": "C语言核心",
       "type": "single",
       "difficulty": 2,
       "tags": [
-        "printf",
-        "返回值"
+        "宏定义",
+        "副作用",
+        "自增",
+        "代码推演"
       ],
-      "question": "`printf(\"%d\", printf(\"%d\", 241));` 的输出是？",
+      "question": "运行下面带有宏函数的代码段后，`m`、`x`、`y` 的值依次是？\n```c\n#define MAX(a, b) ((a) > (b) ? (a) : (b))\n\nint x = 3, y = 5;\nint m = MAX(x++, y++);\n```",
       "options": [
         {
           "key": "A",
-          "text": "2414"
+          "text": "`m=6, x=5, y=6`"
         },
         {
           "key": "B",
-          "text": "2413"
+          "text": "`m=5, x=4, y=6`"
         },
         {
           "key": "C",
-          "text": "241"
+          "text": "`m=5, x=4, y=7`"
         },
         {
           "key": "D",
-          "text": "3241"
+          "text": "`m=6, x=4, y=7`"
         }
       ],
-      "answer": "B",
-      "explanation": "printf 的返回值是**成功打印的字符个数**。\n\n内层 `printf(\"%d\", 241)` 先输出 241，三个字符，返回 3；外层再把 3 打印出来，连起来就是 2413。\n\n如果格式串带 `\\n`，换行符也算一个字符，返回值会多 1。"
+      "answer": "D",
+      "explanation": "把宏原封不动展开看就一目了然：`int m = ((x++) > (y++) ? (x++) : (y++));`。第一步算条件 `(x++) > (y++)`：后缀自增返回旧值比较 `3 > 5`（假），同时两个变量各加 1 变成 `x=4, y=6`；由于条件为假，走 `:` 右侧分支再算一次 `(y++)`——返回当前 `y` 的值 **6** 赋给 `m`，同时 `y` 再次自增变成 **7**！所以最终 `m=6, x=4, y=7`。这就是为什么在写传感器采样限幅、队列长度取最小值时，绝不能把带 `++` 或函数调用（如 `MAX(adc_read(), 100)`，会导致 ADC 重复读两次！）的表达式塞进普通宏里，应改用 `static inline` 函数或 GCC 语句表达式。\n\nB 是按普通函数“实参只求值一次”的心算结果；C 忘了第二次 `y++` 拿到的是已加过 1 的 6；A 算错了条件真假分支。"
     },
     {
-      "id": "mem-001",
-      "category": "C语言",
-      "type": "multiple",
+      "id": "v2-c-mac-3",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "宏定义",
+        "do while 0",
+        "语法陷阱",
+        "HAL库"
+      ],
+      "question": "翻看 STM32 HAL 库源码（如 `__HAL_RCC_GPIOA_CLK_ENABLE()`）会发现多语句宏全用 `do { ... } while (0)` 包裹，而不是只用花括号 `{ ... }`。如果改成仅用 `{ ... }`，在下面哪种调用场景下会直接引发编译失败？\n```c\n#define LED_ON() { GPIOA->BSRR = (1U << 5); g_led = 1; }\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "仅用 `{ ... }` 时宏内两条语句无法按序执行，开启 `-O2` 优化后第二条赋值会被丢弃"
+        },
+        {
+          "key": "B",
+          "text": "在 `while (1)` 循环体内直接写 `LED_ON();` 会导致外层 `while` 循环提前异常终止"
+        },
+        {
+          "key": "C",
+          "text": "仅用 `{ ... }` 会多开辟一层函数栈帧消耗大量 RAM，而 `do-while(0)` 能消除栈帧开销"
+        },
+        {
+          "key": "D",
+          "text": "在 `if (err) LED_ON(); else ...` 中，`}` 后分号断 `if` 致 `else` 错"
+        }
+      ],
+      "answer": "D",
+      "explanation": "把 `LED_ON();` 展开塞进 `if-else` 里就能瞬间看穿：`if (err) { GPIOA->BSRR = (1U << 5); g_led = 1; }; else LED_OFF();`——注意右花括号 `}` 后面跟着调用者习惯加上的那个分号 `;`！这个多余分号构成了一条空语句，把整个 `if` 语句提前终结了，紧随其后的 `else` 找不到配对的 `if`，编译直接报 `expected expression before 'else'`。用 `do { ... } while (0)`（注意末尾**不带分号**）包裹后，调用者写的分号恰好补全 `while (0);`，把它变成一条天衣无缝的单个复合语句，且在 `-O0` 以上优化里 `while (0)` 不会产生任何额外跳转指令。\n\nB 错在 `while(1)` 循环体本身有外层花括号不会受影响；C 错在普通块作用域与 `do-while(0)` 都不涉及新函数栈帧；A 纯属臆测。"
+    },
+    {
+      "id": "v2-c-mem-1",
+      "category": "C语言核心",
+      "type": "single",
       "difficulty": 2,
       "tags": [
-        "堆",
-        "栈",
-        "内存分区"
+        "内存布局",
+        "Flash",
+        "SRAM",
+        "段分布"
       ],
-      "question": "关于堆（heap）和栈（stack）的区别，下列说法正确的有？",
+      "question": "在 STM32F407 固件的内存分布中，关于 `.text`、`.rodata`、`.data`、`.bss` 四个段的存放介质与内容对应关系，完全正确的是？",
       "options": [
         {
           "key": "A",
-          "text": "栈空间小且连续，堆空间大但空闲块以链表管理、不连续"
+          "text": "`.rodata` 存放所有局部 `const` 变量，`.bss` 存放 `malloc` 申请的未初始化动态堆内存"
         },
         {
           "key": "B",
-          "text": "栈走一级缓存速度快，堆走二级缓存相对慢且易产生碎片"
+          "text": "`.text` 只驻留 Flash；`.rodata`、`.data` 和 `.bss` 在启动时都会从 Flash 完整拷贝到 SRAM"
         },
         {
           "key": "C",
-          "text": "栈由系统自动分配释放，堆由程序员手动 malloc / free"
+          "text": "`.text` 和 `.rodata` 只驻留 Flash；`.data` 在 Flash 存初值且运行期拷入 SRAM；`.bss` 只占 SRAM"
         },
         {
           "key": "D",
-          "text": "栈向低地址增长，堆向高地址增长"
+          "text": "`.data` 和 `.bss` 都只在 SRAM 分配且均不占 Flash 镜像体积，上电后全部由启动文件清零"
         }
       ],
-      "answer": [
-        "A",
-        "B",
-        "C",
-        "D"
-      ],
-      "explanation": "四项都是标准对比维度。\n\n栈上存放局部变量、函数参数、返回地址，函数返回自动回收；堆上存放生命周期不固定的数据，忘记 free 就内存泄漏。\n\n**嵌入式注意**：MCU 里没有 MMU 时，堆是启动文件里预留的一段静态内存，堆大小在链接脚本/启动文件里写死，malloc 返回 NULL 要处理。"
+      "answer": "C",
+      "explanation": "把这四个段和 STM32 的物理存储（512KB Flash + 192KB SRAM）一一对上号，看 `.map` 文件和排 HardFault 就再也不会迷糊：\n- `.text`（机器指令）和 `.rodata`（全局 `const` 常量、字符串字面量）：只读不变，直接放在 Flash 里就地执行与读取；\n- `.data`（有非零初值的全局/静态变量）：运行期要修改所以必须在 SRAM，但掉电不能丢初值，所以 Flash 里也必须存一份备份，上电由启动代码搬运到 SRAM；\n- `.bss`（未初始化或初值为 0 的全局/静态变量）：只需记录起止地址，不占 Flash 镜像，上电由启动代码一并 `memset` 清零，仅占 SRAM。\n\nB 错在 `.rodata` 不必拷到 SRAM；D 错在 `.data` 的非零初值必占 Flash；A 错在局部 `const` 一般在栈或寄存器中，动态堆内存位于独立 Heap 区也不属于 `.bss`。"
     },
     {
-      "id": "mem-002",
-      "category": "C语言",
+      "id": "v2-c-mem-2",
+      "category": "C语言核心",
       "type": "single",
-      "difficulty": 1,
+      "difficulty": 2,
+      "tags": [
+        "内存布局",
+        "Keil",
+        "map文件",
+        "计算推演"
+      ],
+      "question": "在 Keil MDK 编译你的 STM32F407 天气时钟 APP 固件后，输出如下统计信息：\n`Program Size: Code=48000 RO-data=12000 RW-data=2400 ZI-data=25600`\n该固件烧录进内部 Flash 至少占用多少字节，上电运行期静态占用 SRAM 多少字节？",
+      "options": [
+        {
+          "key": "A",
+          "text": "Flash 占 62400 字节，SRAM 占 28000 字节"
+        },
+        {
+          "key": "B",
+          "text": "Flash 占 60000 字节，SRAM 占 28000 字节"
+        },
+        {
+          "key": "C",
+          "text": "Flash 占 88000 字节，SRAM 占 40000 字节"
+        },
+        {
+          "key": "D",
+          "text": "Flash 占 62400 字节，SRAM 占 25600 字节"
+        }
+      ],
+      "answer": "A",
+      "explanation": "Keil 的四个统计项正好对应 ELF 的经典段：`Code` = `.text`，`RO-data` = `.rodata`，`RW-data` = `.data`，`ZI-data` = `.bss`（含启动文件预留的全局 `Stack` 和 `Heap`）。\n- **Flash 占用** = `Code + RO-data + RW-data` = `48000 + 12000 + 2400` = **62400 字节**（因为 `RW-data` 的初始值必须烧在 Flash 里，这决定了你 448KB APP 分区够不够装、Bootloader 串口传 375KB 固件要传多久）；\n- **SRAM 占用** = `RW-data + ZI-data` = `2400 + 25600` = **28000 字节**。\n\nB 漏算了 `RW-data` 在 Flash 中的初值副本；D 漏算了 `RW-data` 在 SRAM 中的运行空间；C 把 `ZI-data` 也错算进了 Flash（实际上 `.bin` 镜像里根本不存 `ZI-data` 的大片零字节）。"
+    },
+    {
+      "id": "v2-c-mem-3",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
       "tags": [
         "bss",
-        "全局变量"
+        "data",
+        "Flash",
+        "固件体积",
+        "Bootloader"
       ],
-      "question": "未初始化的全局变量默认存放在哪个段？",
+      "question": "在天气时钟工程里，你定义了一个 16KB 的显示行缓冲：`uint8_t g_disp_buf[16384] = {0};`。后来测试时顺手把初始化改成了 `uint8_t g_disp_buf[16384] = {1};`，结果发现生成的 `.bin` 升级固件体积瞬间暴涨了约 16KB，串口升级多花了 1.6 秒。根本原因是？",
       "options": [
         {
           "key": "A",
-          "text": "栈"
+          "text": "全 0 初始化默认放进外部 SPI Flash，而非零初始化强制放进内部 Flash 致体积变大"
         },
         {
           "key": "B",
-          "text": ".text 段"
+          "text": "写 `= {1}` 会把全部 16384 个元素都设为 1，迫使启动代码改用逐字节赋值指令"
         },
         {
           "key": "C",
-          "text": "堆"
+          "text": "数组从 `.bss` 迁入 `.data`，整个 16KB 初值被原样打包进 `.bin` Flash 镜像"
         },
         {
           "key": "D",
-          "text": ".bss 段"
+          "text": "写 `= {1}` 会触发编译器自动关闭压缩优化，把所有数组元素按 32 位展开存放"
         }
       ],
-      "answer": "D",
-      "explanation": "内存分区：\n\n- `.text`：代码和只读常量\n- `.data`：已初始化的全局/静态变量\n- `.bss`：未初始化或初始化为 0 的全局/静态变量，启动代码统一清零，不占可执行文件实际数据空间\n- 栈、堆：运行期使用\n\n**考点**：把大数组初始化为 0 放进 .bss 比在 .data 里带初始数据更省固件体积。"
+      "answer": "C",
+      "explanation": "全零初始化的全局/静态数组 `= {0}` 会被编译器智能归入 `.bss`（ZI-data）段，在 `.bin` 镜像里只占 0 字节，上电由启动代码清零即可；但哪怕你只把第一个元素改成非零的 `1`，整个数组就不再全零，只能整体搬进 `.data`（RW-data）段——哪怕后面 16383 个字节都是 0，链接器（未开启 ARMCC RW 压缩时）也往往把整块 16KB 原样塞进 `.bin` 镜像！所以做 Bootloader 固件瘦身时，大缓冲区尽量保持未初始化或全 0 进 `.bss`，需要赋非零初值就在 `init()` 函数里写几行代码动态设置。\n\nD 错在不是按 32 位展开；B 是常见语法误区——`uint8_t a[16384] = {1};` 只把 `a[0]` 设为 1，其余 16383 个元素全是 0，并不是全 1；A 错在内部/外部 Flash 归属由链接脚本控制。"
     },
     {
-      "id": "mem-003",
-      "category": "C语言",
+      "id": "v2-c-stk-1",
+      "category": "C语言核心",
       "type": "single",
       "difficulty": 2,
       "tags": [
-        "压栈顺序",
-        "调用约定"
+        "堆与栈",
+        "FreeRTOS",
+        "栈空间",
+        "内存管理"
       ],
-      "question": "C 语言函数调用时，参数的压栈顺序是？",
+      "question": "关于嵌入式系统中栈（Stack）与堆（Heap）的机制对比，下列说法完全准确的是？",
       "options": [
         {
           "key": "A",
-          "text": "从左到右"
+          "text": "栈由编译器自动管理、按 LIFO 分配释放且无外部碎片，Cortex-M 下通常从高地址向低地址生长"
         },
         {
           "key": "B",
-          "text": "随机顺序"
+          "text": "局部数组越界只会污染堆区元数据，绝对不会覆盖当前函数的返回地址 `LR`"
         },
         {
           "key": "C",
-          "text": "所有参数同时压入"
+          "text": "堆的分配速度通常快于栈，因为 `malloc` 只需移动一次硬件 `SP` 指针即可完成任意大小分配"
         },
         {
           "key": "D",
-          "text": "从右到左"
+          "text": "FreeRTOS 创建任务时指定栈大小 `512`，在 32 位 STM32F407 上意味着该任务只分配了 512 字节栈空间"
         }
       ],
-      "answer": "D",
-      "explanation": "cdecl 调用约定规定参数**从右往左**压栈。这个设计直接服务于可变参数函数：\n\n`printf(\"%d\", x)` 中格式串是第一个参数，它最后压入、位于栈顶，函数内部无论后面有多少个可变参数，都能先确定地拿到格式串。\n\n注意 ARM/AAPCS、x86-64 下前几个参数优先走寄存器，压栈顺序规则体现在剩余的栈参数上。"
+      "answer": "A",
+      "explanation": "栈分配本质上就是移动一次 `SP` 指针（如 `SUB SP, SP, #32`），单周期级别、绝不产生外部碎片；Cortex-M 采用满递减栈（Full Descending），`SP` 指向最后一个已压栈元素，每次压栈 `SP` 往**低地址**走。而堆由 `malloc`/`free` 或 FreeRTOS `pvPortMalloc` 通过空闲链表动态管理，耗时较长且易碎片化。\n\nC 把堆和栈说反了；D 直接关联你的天气时钟简历——FreeRTOS 的 `xTaskCreate` 的栈深度参数单位是 **`StackType_t`（字，在 32 位 STM32 上是 4 字节）**，所以你为独立传感器任务配的 `栈 512 words` 实际是 `512 * 4 = 2048` 字节！B 恰恰说反——局部数组在栈上，向高地址越界写正好踩烂保存着的 `LR` 返回地址，函数一返回立刻跑飞进 HardFault。"
     },
     {
-      "id": "mem-004",
-      "category": "C语言",
+      "id": "v2-c-stk-2",
+      "category": "C语言核心",
       "type": "single",
       "difficulty": 3,
       "tags": [
+        "悬空指针",
+        "栈帧回收",
+        "局部变量",
+        "UB"
+      ],
+      "question": "在 STM32 串口日志封装中，有人写了下面函数返回格式化后的温度字符串。单步调试时偶尔能打印出 `25.3C`，但一旦中间触发一次中断或调用其他函数，打印就立刻变成乱码：\n```c\nchar *fmt_temp(float t) {\n    char buf[16];\n    snprintf(buf, sizeof(buf), \"%.1fC\", t);\n    return buf;\n}\n```\n出现这种“有时对、有时乱”现象的根因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`snprintf` 在函数返回瞬间会把 `buf` 内容异步刷回 SRAM，导致外层读取时序竞争"
+        },
+        {
+          "key": "B",
+          "text": "`char buf[16]` 长度不足以存放浮点字符串，`snprintf` 写越界破坏了浮点寄存器内容"
+        },
+        {
+          "key": "C",
+          "text": "C 语言禁止函数返回 `char *` 指针，必须在 `return` 前强转为 `void *` 才能保住内存"
+        },
+        {
+          "key": "D",
+          "text": "`buf` 是栈上局部变量，函数返回时仅回退 `SP` 并不擦除内存，一旦后续压栈或中断压帧就会覆写该区域"
+        }
+      ],
+      "answer": "D",
+      "explanation": "返回局部自动变量地址是 C 笔试与真实项目里头号“幽灵 Bug”。函数返回弹栈时，CPU 只是把栈指针 `SP` 往高地址加回 16 字节，**并不会把那 16 字节清零**。所以调用者刚拿到返回的悬空指针立刻读取时，残留在旧栈帧里的 `\"25.3C\"` 可能还没被盖掉，看起来“居然能跑”；但只要下一微秒来个定时中断（硬件自动往当前 `SP` 下方压入 R0-R3/R12/LR/PC/xPSR 8 个寄存器）或者再调一个函数，那块内存瞬间就被新栈帧覆盖成乱码！正确改法是由调用者传入缓冲与长度：`void fmt_temp(float t, char *out, size_t cap)`（兼顾安全与可重入）。\n\nA 错在 `snprintf` 是同步执行；B 错在 16 字节装 `\"25.3C\"` 绰绰有余且 `snprintf` 不会越界；C 错在强转 `void *` 改变不了内存生命周期。"
+    },
+    {
+      "id": "v2-c-stk-3",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "MSP",
         "栈帧",
-        "底层原理",
-        "递归"
+        "Bootloader",
+        "HardFault",
+        "局部变量"
       ],
-      "question": "底层原理：函数调用为什么主要靠栈保存现场和传参，而不是全部放进寄存器？",
+      "question": "在 STM32F407 的 Bootloader 跳转 APP 代码中，写出了如下逻辑，结果运行到 `jump()` 时“APP 启动即黑屏”并触发 HardFault；用 pyOCD 看反汇编后，仅仅把局部变量 `jump` 改成了 `static` 全局变量就彻底修好：\n```c\nvoid boot_jump_app(uint32_t app_addr) {\n    typedef void (*entry_t)(void);\n    uint32_t app_sp = *(volatile uint32_t *)app_addr;\n    entry_t jump    = (entry_t)(*(volatile uint32_t *)(app_addr + 4U));\n    __set_MSP(app_sp);\n    jump();   // 此处触发 HardFault！\n}\n```\n最精准的底层根因是？",
       "options": [
         {
           "key": "A",
-          "text": "硬件禁止用寄存器传参"
+          "text": "`__set_MSP` 会把 Bootloader 的 `.text` 代码段从 Flash 卸载，导致下一条 `BLX` 取指失败"
         },
         {
           "key": "B",
-          "text": "栈的容量比寄存器小，更安全"
+          "text": "局部变量 `jump` 在栈上只占 2 字节装不下 32 位地址，改为 `static` 才扩展为 4 字节"
         },
         {
           "key": "C",
-          "text": "寄存器访问速度比内存慢"
+          "text": "`__set_MSP` 改了 `SP`，若 `jump` 存于栈帧 `[SP+offset]`，切栈后再读拿到的是新栈垃圾值"
         },
         {
           "key": "D",
-          "text": "寄存器数量有限；栈支持嵌套/递归层层保存现场，返回时按栈帧自动恢复"
+          "text": "APP 向量表尚未经 `SCB->VTOR` 重定向，导致 `jump()` 无法解析正确的 `Reset_Handler` 偏移"
         }
       ],
-      "answer": "D",
-      "explanation": "CPU 通用寄存器只有十几个，函数 A 调 B、B 再调 C 时，每一层都要保存返回地址、保存被调用者寄存器、局部变量，栈帧天然支持这种后进先出的嵌套结构，递归的本质就是不断压入新栈帧。\n\n现代 ABI 是混合方案：前几个参数走寄存器（快），超出部分和溢出寄存器走栈；调用深度超过栈空间就会栈溢出。"
+      "answer": "C",
+      "explanation": "这正是你简历中用 pyOCD 读取 `CFSR/HFSR`、异常压栈帧和反汇编亲手解决的经典底层 Bug！在 `-O0`（或寄存器紧张）编译下，局部变量 `jump` 被保存在 Bootloader 当前函数栈帧里（通过 `[SP, #offset]` 寻址）。当你先执行 `__set_MSP(app_sp)` 把 `SP` 一脚踢到 APP 的新栈顶后，紧接着的 `jump()` 在汇编里变成 `LDR r0, [sp, #offset]; BLX r0`——此时 CPU 从 **APP 刚上电还没初始化的新栈内存** 里读出了一个随机垃圾数，直接 `BLX` 跳进非法地址，当场 HardFault 黑屏！把 `jump` 改为 `static` 全局变量（或放在纯汇编/不依赖栈的寄存器里跳转）后，它改走 `.bss` 固定绝对地址寻址，彻底不受 `SP` 切换影响。\n\nB 错在所有指针在 32 位 ARM 上都是 4 字节；A 错在改 `MSP` 绝不影响 Flash 代码；D 很有迷惑性——漏设 `VTOR` 会导致**进入 APP 后第一次中断来时跑回 Bootloader 向量表**，而不是在跳转那一瞬间 `jump()` 就当场黑屏。"
     },
     {
-      "id": "mem-005",
-      "category": "C语言",
+      "id": "v2-c-mal-1",
+      "category": "C语言核心",
       "type": "single",
-      "difficulty": 3,
+      "difficulty": 2,
       "tags": [
-        "虚拟内存",
-        "惰性分配"
-      ],
-      "question": "物理内存只有 1G 的机器上，`malloc(1.2G)` 可能成功吗？",
-      "options": [
-        {
-          "key": "A",
-          "text": "可能成功，malloc 只预留虚拟地址，物理页首次访问才映射"
-        },
-        {
-          "key": "B",
-          "text": "malloc 会立即锁占 1.2G 物理内存"
-        },
-        {
-          "key": "C",
-          "text": "编译器会直接拒绝编译"
-        },
-        {
-          "key": "D",
-          "text": "一定失败，物理内存不够"
-        }
-      ],
-      "answer": "A",
-      "explanation": "malloc 成功只表示进程虚拟地址空间完成预留，Linux 采用**按需分页（demand paging）**，物理页在真正读写时才分配，未触碰的部分不占内存。\n\n陷阱：如果后续真的访问了全部 1.2G，超过物理内存加 swap 容量时内核 OOM killer 会杀进程，所以 malloc 成功不等于后续访问安全。"
-    },
-    {
-      "id": "mem-006",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
+        "malloc",
         "calloc",
-        "malloc"
-      ],
-      "question": "calloc 相比 malloc 的典型区别是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "按元素个数×单元大小传参，并自动把内存清零"
-        },
-        {
-          "key": "B",
-          "text": "内存分配在栈上"
-        },
-        {
-          "key": "C",
-          "text": "分配的内存不需要 free"
-        },
-        {
-          "key": "D",
-          "text": "只能分配字符类型"
-        }
-      ],
-      "answer": "A",
-      "explanation": "`calloc(n, size)` 分配 n 个 size 字节的空间并全部初始化为 0，等价于 malloc 后 memset(0)。\n\n实际工程中需要清零的接收缓冲区、数组用 calloc 更简洁；两者都要用 free 释放。"
-    },
-    {
-      "id": "mem-007",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
         "realloc",
-        "指针陷阱"
+        "内存泄漏"
       ],
-      "question": "realloc 扩容时，如果原块后面没有足够连续空间，会发生什么？",
+      "question": "关于标准库动态内存函数 `malloc`、`calloc`、`realloc` 的行为与安全用法，下列说法正确的是？",
       "options": [
         {
           "key": "A",
-          "text": "清空原数据后重新分配"
+          "text": "`realloc` 扩容总是在原内存地址原地向后延伸，绝对不会改变返回的指针地址"
         },
         {
           "key": "B",
-          "text": "只扩容一半"
+          "text": "`malloc` 和 `calloc` 都会自动把新分配的内存全部清零，区别仅在于参数个数不同"
         },
         {
           "key": "C",
-          "text": "另找一块足够大的新区域，拷贝旧数据，自动释放旧块"
+          "text": "`realloc(p, new_sz)` 失败返回 `NULL` 时原内存 `p` 依然有效，直接覆盖 `p` 会造成原内存泄漏"
         },
         {
           "key": "D",
-          "text": "直接失败返回 NULL，原数据丢失"
+          "text": "`realloc(p, new_sz)` 扩容失败时会返回 `NULL` 且自动释放原内存 `p`，可直接写 `p = realloc(p, new_sz)`"
         }
       ],
       "answer": "C",
-      "explanation": "realloc 两种行为：后方空间够就原地扩展；不够就搬迁。\n\n**经典陷阱**：不能写 `p = realloc(p, n)`，一旦返回 NULL，原块仍然有效但指针已被覆盖，既访问不到又无法 free，正确写法：\n\n```c\nvoid *tmp = realloc(p, n);\nif (!tmp) { /* 处理失败，p 仍有效 */ }\nelse p = tmp;\n```"
+      "explanation": "这是大厂笔试和代码 Review 最常抓的经典雷区：`realloc(p, new_sz)` 如果申请失败，会返回 `NULL`，但**不会释放原来的 `p`**！如果你偷懒写成 `p = realloc(p, new_sz);`，一旦扩容失败，`p` 被覆盖成 `NULL`，原来那块内存的唯一指针就丢了，再也没法 `free`，直接酿成内存泄漏。规范写法必须先接给临时指针：`void *tmp = realloc(p, new_sz); if (tmp) p = tmp;`。\n\nB 错在 `malloc` 返回的内存内容是未初始化垃圾值，只有 `calloc` 会清零；D 把 `realloc` 失败行为说反了；A 错在原块后面空闲不够时，`realloc` 会在别处重新找一块新内存、拷贝旧数据并释放旧块，返回的指针地址完全可能改变（所以别处缓存的旧指针会立刻变成悬空指针！）。"
     },
     {
-      "id": "mem-008",
-      "category": "C语言",
-      "type": "multiple",
-      "difficulty": 2,
-      "tags": [
-        "缓冲区溢出",
-        "字符串函数"
-      ],
-      "question": "下列哪些函数不检查目标缓冲区长度，容易导致缓冲区溢出？",
-      "options": [
-        {
-          "key": "A",
-          "text": "strncpy"
-        },
-        {
-          "key": "B",
-          "text": "strcpy"
-        },
-        {
-          "key": "C",
-          "text": "strcat"
-        },
-        {
-          "key": "D",
-          "text": "gets"
-        }
-      ],
-      "answer": [
-        "B",
-        "C",
-        "D"
-      ],
-      "explanation": "strcpy、strcat 一路复制到 `\\0` 不看容量；gets 连缓冲区大小参数都没有，已被标准废弃。\n\n改进选择：strncpy/strncat（注意手动补 `\\0`）、snprintf、fgets。安全编码规范和面试都要求主动说明边界检查。"
-    },
-    {
-      "id": "mem-009",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "栈大小",
-        "ulimit"
-      ],
-      "question": "Linux 下用户进程栈的默认典型大小是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "2MB"
-        },
-        {
-          "key": "B",
-          "text": "64KB"
-        },
-        {
-          "key": "C",
-          "text": "1GB"
-        },
-        {
-          "key": "D",
-          "text": "8MB"
-        }
-      ],
-      "answer": "D",
-      "explanation": "Linux 默认栈约 8MB，用 `ulimit -s` 查看和调整；Windows 默认为 1–2MB。\n\n嵌入式 RTOS 里任务栈是创建任务时手动指定的数组，分配过大会浪费 RAM，过小会被栈溢出踩内存，常配合高水位检查（uxTaskGetStackHighWaterMark）调大小。"
-    },
-    {
-      "id": "mem-010",
-      "category": "C语言",
-      "type": "multiple",
-      "difficulty": 3,
-      "tags": [
-        "字节对齐",
-        "硬件"
-      ],
-      "question": "关于字节对齐存在的原因，下列说法正确的有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "对齐避免一个数据跨两个总线字、需要拼接读取"
-        },
-        {
-          "key": "B",
-          "text": "部分架构（如早期 ARM）非对齐访问会触发 fault 异常"
-        },
-        {
-          "key": "C",
-          "text": "对齐的数据一个总线周期就能读完，访问效率高"
-        },
-        {
-          "key": "D",
-          "text": "对齐通过填充减少了内存占用"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C"
-      ],
-      "explanation": "D 说反了：对齐插入填充字节，**增加**了内存占用，换来的是访问效率和兼容性。\n\nCortex-M 上非对齐访问部分指令支持但性能下降，STR 等指令直接产生 UsageFault；DMA 等外设更是要求地址和宽度对齐。"
-    },
-    {
-      "id": "ptr-001",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "指针运算"
-      ],
-      "question": "32 位系统下，`int *p = (int *)0; p++;` 执行后 p 的地址值是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "1"
-        },
-        {
-          "key": "B",
-          "text": "0"
-        },
-        {
-          "key": "C",
-          "text": "4"
-        },
-        {
-          "key": "D",
-          "text": "8"
-        }
-      ],
-      "answer": "C",
-      "explanation": "指针加减的步长 = **它指向类型的大小**，不是固定 1。int 占 4 字节，p++ 向后移动一个 int，地址变 4。\n\n`char *` 步长才是 1；数组指针 `int (*p)[4]` 步长是 16。这是指针运算最核心的规则。"
-    },
-    {
-      "id": "ptr-002",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "函数指针",
-        "回调"
-      ],
-      "question": "能指向 `int func(int, int)` 这类函数的函数指针，正确声明是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "int (*p)(int, int)"
-        },
-        {
-          "key": "B",
-          "text": "int *p(int, int)"
-        },
-        {
-          "key": "C",
-          "text": "int *func(int, int)"
-        },
-        {
-          "key": "D",
-          "text": "(int *) p(int, int)"
-        }
-      ],
-      "answer": "A",
-      "explanation": "括号让 * 先与 p 结合，说明 p 是指针，指向参数为两个 int、返回 int 的函数。\n\n使用场景就是**回调**：Linux 驱动的 `struct file_operations` 本质是装满函数指针的结构体，中断回调、qsort 比较函数也都靠它。\n\n`int *p(int,int)` 不加括号会被解析成「返回 int* 的函数」，意思完全不同。"
-    },
-    {
-      "id": "ptr-003",
-      "category": "C语言",
-      "type": "multiple",
-      "difficulty": 2,
-      "tags": [
-        "指针数组",
-        "数组指针"
-      ],
-      "question": "关于 `int *p[4];` 和 `int (*p)[4];`，正确的说法有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "前者是数组，4 个元素每个都是 int*"
-        },
-        {
-          "key": "B",
-          "text": "前者是一个指针"
-        },
-        {
-          "key": "C",
-          "text": "两者声明完全等价"
-        },
-        {
-          "key": "D",
-          "text": "后者是指针，指向含 4 个 int 的数组，步长 16 字节"
-        }
-      ],
-      "answer": [
-        "A",
-        "D"
-      ],
-      "explanation": "优先级 `[]` 高于 `*`：\n\n- `int *p[4]`：p 先和 [4] 结合成数组，元素是指针 → 指针数组\n- `int (*p)[4]`：括号强制 p 先是指针，指向数组 → 数组指针\n\n口诀：先数组后指针看括号，二维数组传参时形参 `int (*p)[4]` 就是这个用法。"
-    },
-    {
-      "id": "ptr-004",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "野指针"
-      ],
-      "question": "下列哪一项**不属于**野指针的典型产生原因？",
-      "options": [
-        {
-          "key": "A",
-          "text": "函数返回局部变量的地址，栈帧已销毁"
-        },
-        {
-          "key": "B",
-          "text": "指针声明时加了 const 修饰"
-        },
-        {
-          "key": "C",
-          "text": "free 之后没有置 NULL，继续解引用"
-        },
-        {
-          "key": "D",
-          "text": "指针定义后未初始化"
-        }
-      ],
-      "answer": "B",
-      "explanation": "const 只限制通过该指针修改，和指向是否合法无关，不是野指针成因。\n\n野指针三大来源：未初始化、释放后未置空、返回/指向已失效内存。防御手段：初始化即 NULL、free 后立刻置 NULL、不返回栈上地址。"
-    },
-    {
-      "id": "ptr-005",
-      "category": "C语言",
-      "type": "text",
-      "difficulty": 1,
-      "tags": [
-        "引用",
-        "指针"
-      ],
-      "question": "C++ 中引用和指针最关键的区别是什么？（答出核心点即可）",
-      "options": null,
-      "answer": [
-        "必须初始化",
-        "不能为空",
-        "不能改指向"
-      ],
-      "explanation": "引用的三个硬性特征：\n\n1. 定义时**必须初始化**\n2. 不能有空引用，绑定后**不能再改绑**到别的对象\n3. 语义上是对象的别名，使用时不需要解引用\n\n指针可以为空、可以改指向、需要手动 * 访问。引用的存在消灭了空指针和误改指向的一类 bug，也是运算符重载语法自然的基础。"
-    },
-    {
-      "id": "ptr-006",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "指针常量",
-        "常量指针"
-      ],
-      "question": "`int * const p;` 中 const 的约束含义是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "指向的内容不能改，指针可以改指向"
-        },
-        {
-          "key": "B",
-          "text": "指针本身的指向不能改，指向的内容可以改"
-        },
-        {
-          "key": "C",
-          "text": "语法错误，const 不能放在这里"
-        },
-        {
-          "key": "D",
-          "text": "指向和内容都不能改"
-        }
-      ],
-      "answer": "B",
-      "explanation": "口诀：**const 在 * 右边锁指针，在 * 左边锁内容**。\n\n- `int * const p`：指针常量，p 是 const，不能再指向别处，但 `*p` 可写\n- `const int *p` / `int const *p`：常量指针，不能通过 p 改内容，但 p 可以改指向\n- `const int * const p`：两个都锁\n\n驱动里寄存器地址常用 `volatile uint32_t * const reg` 这类组合。"
-    },
-    {
-      "id": "ptr-007",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "sizeof",
-        "数组名"
-      ],
-      "question": "64 位系统下，`int num[100];` 中 `sizeof(num)` 和 `sizeof(&num)` 分别是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "400，400"
-        },
-        {
-          "key": "B",
-          "text": "400，8"
-        },
-        {
-          "key": "C",
-          "text": "8，8"
-        },
-        {
-          "key": "D",
-          "text": "100，8"
-        }
-      ],
-      "answer": "B",
-      "explanation": "sizeof(num) 中数组名没有退化，得到整个数组 100×4=400；&num 的类型是数组指针 `int (*)[100]`，sizeof 一个指针在 64 位下是 8。\n\n注意：num 和 &num 数值上地址相同，但类型不同，+1 的步长完全不同（num+1 走 4 字节，&num+1 走 400 字节）。"
-    },
-    {
-      "id": "ptr-008",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "负下标",
-        "指针运算"
-      ],
-      "question": "C 语言中数组下标写成负数，例如 `p[-1]`，结果如何？",
-      "options": [
-        {
-          "key": "A",
-          "text": "运行一定段错误"
-        },
-        {
-          "key": "B",
-          "text": "自动取绝对值变成 p[1]"
-        },
-        {
-          "key": "C",
-          "text": "语法合法，等价于 *(p-1)，向前寻址一个元素"
-        },
-        {
-          "key": "D",
-          "text": "编译器直接报错，下标不能为负"
-        }
-      ],
-      "answer": "C",
-      "explanation": "下标本质是指针运算，`p[i]` 等价于 `*(p+i)`，i 为负就是向前寻址，语法完全合法。\n\n真实用途：指针指向数组中间元素时，用负下标访问前面的元素很常见；但要自己保证没越界，越界访问是未定义行为。"
-    },
-    {
-      "id": "ptr-009",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "指针减法"
-      ],
-      "question": "同一数组内两个 int 指针相减 `q - p`，结果表示？",
-      "options": [
-        {
-          "key": "A",
-          "text": "两个地址相差的字节数"
-        },
-        {
-          "key": "B",
-          "text": "两个指针的地址之和"
-        },
-        {
-          "key": "C",
-          "text": "两者之间相隔的元素个数"
-        },
-        {
-          "key": "D",
-          "text": "没有意义，编译报错"
-        }
-      ],
-      "answer": "C",
-      "explanation": "指针相减的结果是 `(地址差)/sizeof(指向类型)`，单位是元素个数。\n\n只有指向**同一数组内**的两个指针相减才有定义，跨数组相减是未定义行为；指针之间只允许减法和比较，不允许相加，相加没有任何语义。"
-    },
-    {
-      "id": "ptr-010",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "数组传参",
-        "退化"
-      ],
-      "question": "64 位下，形参写成 `void f(int a[100])`，函数内 `sizeof(a)` 是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "100"
-        },
-        {
-          "key": "B",
-          "text": "4"
-        },
-        {
-          "key": "C",
-          "text": "400"
-        },
-        {
-          "key": "D",
-          "text": "8"
-        }
-      ],
-      "answer": "D",
-      "explanation": "数组作为函数参数时**自动退化成指向首元素的指针**，方括号里的 100 会被编译器忽略，sizeof(a) 得到指针大小 8（32 位是 4）。\n\n所以数组长度必须单独作为参数传入，或者约定哨兵结尾。"
-    },
-    {
-      "id": "ptr-011",
-      "category": "C语言",
+      "id": "v2-c-mal-2",
+      "category": "C语言核心",
       "type": "single",
       "difficulty": 2,
       "tags": [
         "free",
-        "悬空指针"
+        "空指针",
+        "Double Free",
+        "野指针"
       ],
-      "question": "执行 `free(p);` 之后，指针 p 的状态是？",
+      "question": "执行 `free(p)` 释放堆内存后，工程规范要求紧接着写 `p = NULL;`。关于 `free` 的边界行为，下列判断正确的是？",
       "options": [
         {
           "key": "A",
-          "text": "指针变量本身被销毁"
+          "text": "`free(p)` 内部会自动把调用者的指针变量 `p` 置为 `NULL`，外层再写 `p = NULL` 纯属多余"
         },
         {
           "key": "B",
-          "text": "自动变成 NULL"
+          "text": "`free(NULL)` 在 C 标准中是安全无操作，把 `p` 置 `NULL` 可避免误触发 Double Free 未定义行为"
         },
         {
           "key": "C",
-          "text": "指向的内容被清零"
+          "text": "`free(p)` 只释放 `p` 指向的前 4 字节，需要由用户手动传入当初 `malloc` 的大小才能全部回收"
         },
         {
           "key": "D",
-          "text": "仍保存原地址，变成悬空指针，解引用是未定义行为"
-        }
-      ],
-      "answer": "D",
-      "explanation": "free 只归还内存使用权，不会修改 p 的值，也不会清零内容。此时 p 指向的内存可能已被分配器复用，解引用结果不可预测。\n\n规范动作：`free(p); p = NULL;`，置空后即使误操作也是可预测的空指针访问，方便定位。"
-    },
-    {
-      "id": "ptr-012",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "二级指针",
-        "传参"
-      ],
-      "question": "要在一个函数内部修改外部指针变量本身的指向，形参应该怎么设计？",
-      "options": [
-        {
-          "key": "A",
-          "text": "传一级指针"
-        },
-        {
-          "key": "B",
-          "text": "传二级指针（指针的地址）"
-        },
-        {
-          "key": "C",
-          "text": "传 int 变量"
-        },
-        {
-          "key": "D",
-          "text": "传结构体值副本"
+          "text": "`free(NULL)` 会直接触发段错误或 HardFault，因此置空后再次 `free(p)` 一定会崩溃"
         }
       ],
       "answer": "B",
-      "explanation": "通用规律：想在函数内修改什么类型的变量，就传它的地址。要改 int 传 int*，要改 int* 就传 int**。\n\n```c\nvoid alloc_buf(char **p) {\n    *p = malloc(100);  // 通过二级指针改写外部指针\n}\nchar *buf = NULL;\nalloc_buf(&buf);\n```\n\n另一种等价做法是函数返回新指针，让调用者接收。"
+      "explanation": "`free(p)` 是按值传递指针地址的，函数内部压根改不了外面的变量 `p`——所以释放完之后 `p` 依然指着那块已经归还给堆管理器的旧地址（悬空指针）。如果后续逻辑不小心又对它 `free(p)` 一次（Double Free），会直接破坏堆空闲链表元数据（轻则崩溃，重则在 Linux 下产生严重安全漏洞）。而 ISO C 标准明确规定 **`free(NULL)` 什么都不做、100% 安全**，所以养成 `free(p); p = NULL;` 的肌肉记忆，既能杜绝 Double Free，又能让后续判空检查立刻拦截误用。\n\nA 忘了 D 是值传递；D 把 `free(NULL)` 规则说反；C 错在堆分配器会在返回地址前的隐藏头部（Chunk Header）记录该块大小，所以 `free` 不需要传大小。"
     },
     {
-      "id": "ptr-013",
-      "category": "C语言",
-      "type": "text",
-      "difficulty": 2,
-      "tags": [
-        "值传递",
-        "形参副本"
-      ],
-      "question": "函数里写 `p = &a;` 修改了形参指针的指向，为什么调用者的指针没有变化？（答出本质）",
-      "options": null,
-      "answer": [
-        "值传递",
-        "副本"
-      ],
-      "explanation": "C 语言参数一律是**值传递**，传指针时复制的是指针本身的值，形参 p 是栈上的一个副本，它和实参指向同一块内存，但二者是两个独立变量。\n\n所以：通过 `*p` 改指向的内容，外部能看到（改的是同一块内存）；直接改 p 的指向，只动了副本，外部无感知。这是指针传参最容易答错的点。"
-    },
-    {
-      "id": "pp-001",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "头文件保护",
-        "条件编译"
-      ],
-      "question": "头文件里的 `#ifndef / #define / #endif` 宏守卫的作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "防止头文件被重复包含导致的重复声明/定义"
-        },
-        {
-          "key": "B",
-          "text": "防止变量被修改"
-        },
-        {
-          "key": "C",
-          "text": "加快程序运行速度"
-        },
-        {
-          "key": "D",
-          "text": "声明全局变量"
-        }
-      ],
-      "answer": "A",
-      "explanation": "头文件被多个源文件层层 include 时，没有守卫会被展开多次，引发类型重定义错误。宏守卫保证同一编译单元内只展开一次。\n\n现代编译器也支持 `#pragma once`，写法更简洁，但宏守卫是标准 C、跨编译器通用。"
-    },
-    {
-      "id": "pp-002",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "宏",
-        "运算符优先级"
-      ],
-      "question": "`#define m(a,b) a*b`，则 `m(5+1, 6)` 的结果是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "11"
-        },
-        {
-          "key": "B",
-          "text": "36"
-        },
-        {
-          "key": "C",
-          "text": "30"
-        },
-        {
-          "key": "D",
-          "text": "6"
-        }
-      ],
-      "answer": "A",
-      "explanation": "宏是**纯文本替换**，不做计算也不自动加括号，展开后是：\n\n```c\n5+1*6   // 按优先级 = 5+6 = 11\n```\n\n正确写法是给每个参数和整体都加括号：\n\n```c\n#define m(a,b) ((a)*(b))\n```\n\n这是宏定义笔试的头号考点。"
-    },
-    {
-      "id": "pp-003",
-      "category": "C语言",
-      "type": "multiple",
-      "difficulty": 2,
-      "tags": [
-        "define",
-        "const",
-        "对比"
-      ],
-      "question": "关于 #define 和 const，下列说法正确的有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "define 常量在预处理后消失，不占运行期内存"
-        },
-        {
-          "key": "B",
-          "text": "const 变量有明确类型，编译器做类型检查"
-        },
-        {
-          "key": "C",
-          "text": "const 变量可在调试器中查看，define 无法调试"
-        },
-        {
-          "key": "D",
-          "text": "define 在预处理期做文本替换，没有类型检查"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C",
-        "D"
-      ],
-      "explanation": "四项全部正确，是这对概念的标准对比维度。\n\n补充：C 语言里 const 变量仍是「只读变量」，不能用作数组维度（C++ 才可以）；工程上配置常量优先用 const/enum，需要跨类型通用或条件编译才用宏。"
-    },
-    {
-      "id": "pp-004",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "include",
-        "搜索路径"
-      ],
-      "question": "`#include <stdio.h>` 使用尖括号时，编译器的搜索顺序是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "随机选择路径"
-        },
-        {
-          "key": "B",
-          "text": "先搜索桌面"
-        },
-        {
-          "key": "C",
-          "text": "先搜索当前文件所在目录"
-        },
-        {
-          "key": "D",
-          "text": "直接从系统/标准库路径搜索"
-        }
-      ],
-      "answer": "D",
-      "explanation": "尖括号用于系统头文件，只在编译器配置的标准库路径下找；双引号用于自定义头文件，先在当前目录找，找不到再回退到系统路径。\n\n规范：库头文件用 <>，自己工程的头文件用 \"\"，既能表达意图也略微节省搜索时间。"
-    },
-    {
-      "id": "pp-005",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "编译过程",
-        "链接"
-      ],
-      "question": "C 源码变成可执行文件的四个阶段，正确顺序是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "汇编 → 编译 → 预处理 → 链接"
-        },
-        {
-          "key": "B",
-          "text": "编译 → 预处理 → 链接 → 汇编"
-        },
-        {
-          "key": "C",
-          "text": "预处理 → 链接 → 编译 → 汇编"
-        },
-        {
-          "key": "D",
-          "text": "预处理 → 编译 → 汇编 → 链接"
-        }
-      ],
-      "answer": "D",
-      "explanation": "各阶段产物：\n\n1. **预处理**：展开宏、处理 include 和条件编译、删注释，生成 .i\n2. **编译**：词法/语法/语义分析加优化，生成汇编 .s\n3. **汇编**：汇编代码转机器码，生成目标文件 .o\n4. **链接**：合并段、解析符号、重定位地址，生成可执行文件\n\n嵌入式开发中链接脚本（.ld）就在最后阶段决定各段放哪、内存怎么布局。"
-    },
-    {
-      "id": "pp-006",
-      "category": "C语言",
+      "id": "v2-c-mal-3",
+      "category": "C语言核心",
       "type": "single",
       "difficulty": 3,
-      "tags": [
-        "宏",
-        "副作用",
-        "未定义行为"
-      ],
-      "question": "`#define sq(a) ((a)*(a))`，`int a = 5; int b = sq(a++);` 按常见编译器的实际行为，b 和 a 分别是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "36，7"
-        },
-        {
-          "key": "B",
-          "text": "30，7"
-        },
-        {
-          "key": "C",
-          "text": "25，7"
-        },
-        {
-          "key": "D",
-          "text": "25，6"
-        }
-      ],
-      "answer": "B",
-      "explanation": "宏展开为 `((a++)*(a++))`：第一次取 5 后 a 变 6，第二次取 6 后 a 变 7，相乘 5×6=30。\n\n**重要陷阱**：C 标准规定两个序列点之间多次修改同一变量属于**未定义行为**，不同编译器/优化等级结果可能不同，这题考的是「带副作用的参数绝不能传进会重复求值的宏」，工程上应先 `int t = a++; b = t*t;`。"
-    },
-    {
-      "id": "pp-007",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "字符串化",
-        "#运算符"
-      ],
-      "question": "`#define STR(x) #x` 中，`STR(hello)` 预处理后展开成什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "hello 变量名"
-        },
-        {
-          "key": "B",
-          "text": "编译错误"
-        },
-        {
-          "key": "C",
-          "text": "字符串字面量 \"hello\""
-        },
-        {
-          "key": "D",
-          "text": "字符 'h'"
-        }
-      ],
-      "answer": "C",
-      "explanation": "`#` 是字符串化运算符，把宏参数字符串化，常用于调试日志：\n\n```c\n#define LOG(x) printf(#x \" = %d\\n\", x)\nint score = 90;\nLOG(score);   // 输出 score = 90\n```"
-    },
-    {
-      "id": "pp-008",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "##运算符",
-        "记号粘贴"
-      ],
-      "question": "`#define X(n) x##n` 中，`X(1)` 展开后是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "字符串 \"x1\""
-        },
-        {
-          "key": "B",
-          "text": "标识符 x1"
-        },
-        {
-          "key": "C",
-          "text": "数字 1"
-        },
-        {
-          "key": "D",
-          "text": "x + 1"
-        }
-      ],
-      "answer": "B",
-      "explanation": "`##` 是记号粘贴（token pasting），把左右两个记号拼成一个标识符，常用于批量生成同规律的变量名或函数名。\n\n和 `#` 的区别：`#` 产出字符串，`##` 产出标识符。"
-    },
-    {
-      "id": "pp-009",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "offsetof",
-        "宏技巧"
-      ],
-      "question": "宏 `#define Offset(type, field) ((size_t)&(((type *)0)->field))` 的作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "求字段在结构体中的字节偏移量"
-        },
-        {
-          "key": "B",
-          "text": "求整个结构体大小"
-        },
-        {
-          "key": "C",
-          "text": "执行一次空指针访问"
-        },
-        {
-          "key": "D",
-          "text": "求字段自身的大小"
-        }
-      ],
-      "answer": "A",
-      "explanation": "把 0 当作 type 结构体首地址，取字段地址得到的就是相对首地址的偏移，全程只在编译期做地址运算，不会真正解引用。\n\n标准库直接提供了 `<stddef.h>` 里的 offsetof；驱动和协议解析里手动定位寄存器/报文字段时常用这个思路。"
-    },
-    {
-      "id": "pp-010",
-      "category": "C语言",
-      "type": "multiple",
-      "difficulty": 2,
-      "tags": [
-        "宏函数",
-        "内联函数"
-      ],
-      "question": "关于宏函数和内联函数，下列说法正确的有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "宏参数可能被重复求值，内联函数参数只求值一次"
-        },
-        {
-          "key": "B",
-          "text": "内联函数是真正的函数，编译期做类型检查"
-        },
-        {
-          "key": "C",
-          "text": "宏在预处理期文本替换，没有类型检查"
-        },
-        {
-          "key": "D",
-          "text": "内联函数体应简短，复杂循环/递归会使编译器放弃内联"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C",
-        "D"
-      ],
-      "explanation": "四项全部正确。现代 C 用 static inline 函数替代绝大多数函数式宏，既保留「省去调用开销」的好处，又有类型安全且没有宏的副作用问题；只有需要 #/##、可变参数文本操作时才用宏。"
-    },
-    {
-      "id": "pp-011",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "static",
-        "头文件"
-      ],
-      "question": "为什么不建议在头文件中定义（而非声明）static 变量？",
-      "options": [
-        {
-          "key": "A",
-          "text": "每个 include 它的 .c 都会生成一份独立副本，浪费内存且数据不共享"
-        },
-        {
-          "key": "B",
-          "text": "static 变量不能有初始值"
-        },
-        {
-          "key": "C",
-          "text": "会导致链接器找不到符号"
-        },
-        {
-          "key": "D",
-          "text": "语法不允许，编译报错"
-        }
-      ],
-      "answer": "A",
-      "explanation": "static 具有文件作用域，头文件被 N 个源文件包含就产生 N 个互不相干的副本，修改其中一个其他文件看不到，和「全局共享」的直觉相反，还白白占 RAM。\n\n正确做法：头文件 extern 声明，在唯一一个 .c 里定义。"
-    },
-    {
-      "id": "fn-001",
-      "category": "C++",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "虚析构函数",
-        "内存泄漏"
-      ],
-      "question": "`Base *p = new Derived; delete p;` 若 Base 的析构函数不是虚函数，会发生什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "程序立即崩溃"
-        },
-        {
-          "key": "B",
-          "text": "只调用 Base 析构，Derived 的资源不释放，内存泄漏"
-        },
-        {
-          "key": "C",
-          "text": "子类和基类析构都正常调用"
-        },
-        {
-          "key": "D",
-          "text": "编译期直接报错"
-        }
-      ],
-      "answer": "B",
-      "explanation": "非虚析构按静态类型绑定，delete 时只看到 Base。把析构声明为 virtual 后，调用走虚表，先 Derived 析构再 Base 析构，资源完整释放。\n\n规则：**只要类可能被继承并用基类指针管理对象，析构函数就必须是虚函数**。"
-    },
-    {
-      "id": "fn-002",
-      "category": "C++",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "虚表",
-        "开销"
-      ],
-      "question": "C++ 为什么不把所有类的析构函数默认设为虚函数？",
-      "options": [
-        {
-          "key": "A",
-          "text": "虚函数无法被重写"
-        },
-        {
-          "key": "B",
-          "text": "虚函数需要虚表和虚表指针，带来空间与间接调用开销，不被继承时纯属浪费"
-        },
-        {
-          "key": "C",
-          "text": "虚函数会导致对象无法创建"
-        },
-        {
-          "key": "D",
-          "text": "C++ 语法禁止普通类使用虚函数"
-        }
-      ],
-      "answer": "B",
-      "explanation": "一旦有虚函数，类要生成虚函数表，每个对象头部多一个虚表指针（64 位下 8 字节），大量小对象时开销显著。编译器默认非虚，把「是否需要多态」的决定权交给程序员。"
-    },
-    {
-      "id": "fn-003",
-      "category": "C++",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "重载",
-        "重写"
-      ],
-      "question": "函数重载（overload）的核心特征是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "同一作用域内函数名相同、参数列表不同，编译期确定调用"
-        },
-        {
-          "key": "B",
-          "text": "子类重新实现父类的虚函数"
-        },
-        {
-          "key": "C",
-          "text": "函数名不同但参数相同"
-        },
-        {
-          "key": "D",
-          "text": "运行期根据对象类型决定"
-        }
-      ],
-      "answer": "A",
-      "explanation": "重载看参数个数/类型/顺序，与返回值无关，属于静态多态；重写（override）是子类对父类虚函数的重新实现，属于运行期动态多态。\n\n面试常把这两个概念放一起考，要能区分。"
-    },
-    {
-      "id": "fn-004",
-      "category": "C++",
-      "type": "multiple",
-      "difficulty": 3,
-      "tags": [
-        "虚函数表",
-        "动态绑定"
-      ],
-      "question": "关于虚函数表实现运行期多态的机制，下列说法正确的有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "虚函数调用和普通函数开销完全相同"
-        },
-        {
-          "key": "B",
-          "text": "子类重写虚函数时，虚表中对应条目被替换为子类函数地址"
-        },
-        {
-          "key": "C",
-          "text": "含虚函数的类生成虚函数表，对象创建时携带指向虚表的指针"
-        },
-        {
-          "key": "D",
-          "text": "调用虚函数时通过虚表间接寻址，运行期才确定目标函数"
-        }
-      ],
-      "answer": [
-        "B",
-        "C",
-        "D"
-      ],
-      "explanation": "D 错：虚调用多一次内存间接寻址，且通常无法内联，有少量开销。\n\n构造函数内调用虚函数不会多态——此时子类部分尚未构造，虚表还指向当前类，这是一个经典陷阱。"
-    },
-    {
-      "id": "fn-005",
-      "category": "C++",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "构造函数"
-      ],
-      "question": "下列哪一项不属于构造函数？",
-      "options": [
-        {
-          "key": "A",
-          "text": "默认构造函数"
-        },
-        {
-          "key": "B",
-          "text": "移动构造函数"
-        },
-        {
-          "key": "C",
-          "text": "拷贝构造函数"
-        },
-        {
-          "key": "D",
-          "text": "析构函数"
-        }
-      ],
-      "answer": "D",
-      "explanation": "析构函数负责对象销毁，与构造方向相反。构造函数没有返回值、名字与类名相同；一旦自定义了带参构造，编译器不再自动生成无参默认构造，需要显式写 `= default`。"
-    },
-    {
-      "id": "fn-006",
-      "category": "C++",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "默认函数",
-        "rule of zero"
-      ],
-      "question": "一个完全空的类，编译器默认**不会**自动生成的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "拷贝赋值运算符"
-        },
-        {
-          "key": "B",
-          "text": "拷贝构造函数"
-        },
-        {
-          "key": "C",
-          "text": "默认构造函数"
-        },
-        {
-          "key": "D",
-          "text": "虚析构函数"
-        }
-      ],
-      "answer": "D",
-      "explanation": "空类默认生成四个非虚成员：默认构造、拷贝构造、拷贝赋值、析构。需要虚函数、深拷贝等行为时必须自己声明，这也是「三五法则」的起点。"
-    },
-    {
-      "id": "net-001",
-      "category": "Linux",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "select",
-        "IO多路复用"
-      ],
-      "question": "select 作为 IO 多路复用方案，其典型缺点不包括？",
-      "options": [
-        {
-          "key": "A",
-          "text": "每次调用都要把 fd 集合从用户态拷贝到内核态并线性遍历"
-        },
-        {
-          "key": "B",
-          "text": "fd 数量有 1024 上限"
-        },
-        {
-          "key": "C",
-          "text": "返回后用户仍需遍历全部 fd 找就绪项"
-        },
-        {
-          "key": "D",
-          "text": "无法监听任何 socket 描述符"
-        }
-      ],
-      "answer": "D",
-      "explanation": "D 明显错误，select 本来就是为监听 fd 而生。它的性能问题催生了 poll（去掉 1024 上限）和 epoll（事件驱动、红黑树+就绪链表、mmap 减少拷贝），这是 Linux 后端/嵌入式网络面试的高频对比链。"
-    },
-    {
-      "id": "os-001",
-      "category": "Linux",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "fork",
-        "写时复制"
-      ],
-      "question": "调用 fork 创建子进程时，关于内存复制的说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "采用写时复制（COW），先共享页表和物理页，任一方写入时才复制该页"
-        },
-        {
-          "key": "B",
-          "text": "立即完整复制父进程的所有物理内存"
-        },
-        {
-          "key": "C",
-          "text": "子进程不继承任何父进程内存"
-        },
-        {
-          "key": "D",
-          "text": "父子进程共用同一个 PID"
-        }
-      ],
-      "answer": "A",
-      "explanation": "COW 让 fork 极轻量：页表项标记只读，发生写操作时触发缺页异常，内核才分配新物理页。\n\nfork 后父子进程返回值不同（父拿子 PID，子拿 0），PID 也不同；exec 加载新程序时再替换地址空间。"
-    },
-    {
-      "id": "os-002",
-      "category": "Linux",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "waitpid",
-        "僵尸进程"
-      ],
-      "question": "waitpid 相比 wait 的关键能力是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "可以指定等待某个 pid，并用 WNOHANG 实现非阻塞轮询"
-        },
-        {
-          "key": "B",
-          "text": "只能等待第一个子进程"
-        },
-        {
-          "key": "C",
-          "text": "不需要子进程退出就能返回退出码"
-        },
-        {
-          "key": "D",
-          "text": "可以替代 fork 创建进程"
-        }
-      ],
-      "answer": "A",
-      "explanation": "wait 阻塞等待任意一个子进程；waitpid 精度更高，配合 WNOHANG 子进程没退出立即返回 0，适合主循环里顺带回收。\n\n不回收退出的子进程会变成僵尸进程占用 PID 槽位，这是服务端面试必问的资源问题。"
-    },
-    {
-      "id": "os-003",
-      "category": "Linux",
-      "type": "multiple",
-      "difficulty": 3,
-      "tags": [
-        "epoll",
-        "IO多路复用"
-      ],
-      "question": "epoll 相比 select/poll 的性能优势体现在？",
-      "options": [
-        {
-          "key": "A",
-          "text": "fd 通过 epoll_ctl 注册一次，不用每次等待都重新拷贝全部集合"
-        },
-        {
-          "key": "B",
-          "text": "没有 1024 描述符上限，只受进程 fd 上限约束"
-        },
-        {
-          "key": "C",
-          "text": "内核维护就绪链表，回调唤醒，返回的就是就绪 fd，无需遍历全部"
-        },
-        {
-          "key": "D",
-          "text": "单个连接、低并发场景下性能显著优于阻塞 IO"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C"
-      ],
-      "explanation": "D 错：连接数很少时 epoll 的事件机制反而比直接阻塞 IO 多一层复杂度，没有优势；epoll 赢在 C10K 高并发。\n\nET 边缘触发要配合非阻塞 IO 且一次读干净，LT 水平触发是默认模式，这个区别也是高频考点。"
-    },
-    {
-      "id": "os-004",
-      "category": "Linux",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "fseek",
-        "ftell"
-      ],
-      "question": "执行 `fseek(f, 0, SEEK_END); long sz = ftell(f);` 后 sz 表示？",
-      "options": [
-        {
-          "key": "A",
-          "text": "文件总字节数"
-        },
-        {
-          "key": "B",
-          "text": "0"
-        },
-        {
-          "key": "C",
-          "text": "文件描述符编号"
-        },
-        {
-          "key": "D",
-          "text": "文件最后一个字符"
-        }
-      ],
-      "answer": "A",
-      "explanation": "SEEK_END 把位置指针移到文件尾，ftell 返回相对文件头的偏移，即文件长度。三个基准：SEEK_SET 头、SEEK_CUR 当前、SEEK_END 尾。\n\n注意二进制文件和文本模式下换行处理差异，跨平台算大小建议用二进制模式打开。"
-    },
-    {
-      "id": "os-005",
-      "category": "Linux",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "信号",
-        "异步"
-      ],
-      "question": "通过 signal/sigaction 注册的处理函数，其执行方式是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "进程收到信号时由内核异步打断当前流程执行，处理完再返回断点"
-        },
-        {
-          "key": "B",
-          "text": "仅在进程退出时执行"
-        },
-        {
-          "key": "C",
-          "text": "必须在 main 里手动调用"
-        },
-        {
-          "key": "D",
-          "text": "编译期执行一次"
-        }
-      ],
-      "answer": "A",
-      "explanation": "信号是软件中断，处理函数执行时机不可预测，因此内部只能调用 async-signal-safe 的函数（write、_exit 等），malloc、printf 都不安全。\n\n工程上推荐 sigaction 而非 signal，语义更明确，还能获取 siginfo_t（如 SIGCHLD 知道是谁退出）。"
-    },
-    {
-      "id": "oop-001",
-      "category": "C++",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "三大特征"
-      ],
-      "question": "下列哪一项不属于面向对象的三大基本特征？",
-      "options": [
-        {
-          "key": "A",
-          "text": "多态"
-        },
-        {
-          "key": "B",
-          "text": "抽象"
-        },
-        {
-          "key": "C",
-          "text": "封装"
-        },
-        {
-          "key": "D",
-          "text": "继承"
-        }
-      ],
-      "answer": "B",
-      "explanation": "三大特征是封装、继承、多态。抽象是实现封装和接口设计的手段（抽象类/纯虚函数），但不在三特征之列。"
-    },
-    {
-      "id": "oop-002",
-      "category": "C++",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "继承方式",
-        "访问控制"
-      ],
-      "question": "采用 private 继承时，基类的 public 成员在派生类内部的访问属性变成？",
-      "options": [
-        {
-          "key": "A",
-          "text": "private"
-        },
-        {
-          "key": "B",
-          "text": "不可见"
-        },
-        {
-          "key": "C",
-          "text": "protected"
-        },
-        {
-          "key": "D",
-          "text": "public"
-        }
-      ],
-      "answer": "A",
-      "explanation": "继承方式会对成员做降级：private 继承把基类 public/protected 全部降为 private；protected 继承把 public 降为 protected。\n\n组合（has-a）优先于 private 继承，现代 C++ 设计里 private 继承用得很少。"
-    },
-    {
-      "id": "oop-003",
-      "category": "C++",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "访问控制",
-        "private"
-      ],
-      "question": "无论哪种继承方式，派生类成员函数能否直接访问基类的 private 成员？",
-      "options": [
-        {
-          "key": "A",
-          "text": "不能，private 对子类不可见，可通过 protected/友元开放"
-        },
-        {
-          "key": "B",
-          "text": "能，子类拥有全部基类成员"
-        },
-        {
-          "key": "C",
-          "text": "加 virtual 关键字就能访问"
-        },
-        {
-          "key": "D",
-          "text": "只有 public 继承才能访问"
-        }
-      ],
-      "answer": "A",
-      "explanation": "private 是编译器层面的访问控制，子类对象内存里确实包含这部分数据，但语法上无权访问。想让子类用又不让外部访问，应该用 protected。"
-    },
-    {
-      "id": "oop-004",
-      "category": "C++",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "深浅拷贝",
-        "double free"
-      ],
-      "question": "类里含有堆内存指针，使用编译器默认的拷贝构造（浅拷贝），最典型的后果是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "两个对象的指针指向同一块堆内存，析构时重复释放（double free）"
-        },
-        {
-          "key": "B",
-          "text": "自动分配两块独立内存，安全"
-        },
-        {
-          "key": "C",
-          "text": "编译报错"
-        },
-        {
-          "key": "D",
-          "text": "指针自动置空"
-        }
-      ],
-      "answer": "A",
-      "explanation": "浅拷贝只复制指针值，不复制指向的资源。一个对象释放后另一个持有悬空指针，且最终 double free。\n\n解决：自定义拷贝构造和赋值运算符做深拷贝（Rule of Three），或者用 RAII 容器（string/vector）从根上避免手写。"
-    },
-    {
-      "id": "oop-005",
-      "category": "C++",
-      "type": "multiple",
-      "difficulty": 3,
-      "tags": [
-        "虚函数",
-        "语法限制"
-      ],
-      "question": "下列哪些函数不能声明为虚函数？",
-      "options": [
-        {
-          "key": "A",
-          "text": "友元函数"
-        },
-        {
-          "key": "B",
-          "text": "普通非成员函数"
-        },
-        {
-          "key": "C",
-          "text": "静态成员函数"
-        },
-        {
-          "key": "D",
-          "text": "构造函数"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C",
-        "D"
-      ],
-      "explanation": "构造时虚表尚未建立，构造函数不能虚；静态函数属于类不属于对象、没有 this，无法动态绑定；非成员函数和友元没有继承关系，虚函数没有意义。\n\n析构函数可以且经常需要是虚函数，别和构造记混。"
-    },
-    {
-      "id": "oop-006",
-      "category": "C++",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "vector",
-        "容器"
-      ],
-      "question": "关于 vector 的底层结构和性能特征，正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "红黑树，查找 O(log n)"
-        },
-        {
-          "key": "B",
-          "text": "哈希表，平均 O(1)"
-        },
-        {
-          "key": "C",
-          "text": "双向链表，不支持随机访问"
-        },
-        {
-          "key": "D",
-          "text": "连续动态数组，随机访问 O(1)，中间插入/删除 O(n)"
-        }
-      ],
-      "answer": "D",
-      "explanation": "vector 内存连续，缓存友好，尾部 push_back 均摊 O(1)；中间插删要搬移元素。频繁中间操作用 list，频繁按键查找用 map/unordered_map，按数据访问模式选容器。"
-    },
-    {
-      "id": "oop-007",
-      "category": "C++",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "迭代器失效",
-        "扩容"
-      ],
-      "question": "push_back 触发 vector 重新分配内存后，之前拿到的迭代器会怎样？",
-      "options": [
-        {
-          "key": "A",
-          "text": "引用和指针不受影响"
-        },
-        {
-          "key": "B",
-          "text": "全部失效，指向的旧内存已被释放"
-        },
-        {
-          "key": "C",
-          "text": "全部继续有效"
-        },
-        {
-          "key": "D",
-          "text": "只有 begin 失效"
-        }
-      ],
-      "answer": "B",
-      "explanation": "扩容会申请新空间、搬移元素、释放旧空间，所有指向旧空间的迭代器、引用、指针全部失效。\n\n已知元素数量时先 reserve 一次，可避免反复扩容和失效问题。"
-    },
-    {
-      "id": "oop-008",
-      "category": "C++",
-      "type": "multiple",
-      "difficulty": 3,
-      "tags": [
-        "map",
-        "unordered_map"
-      ],
-      "question": "关于 map 和 unordered_map，下列说法正确的有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "哈希冲突严重时 unordered_map 退化到 O(n)"
-        },
-        {
-          "key": "B",
-          "text": "map 允许插入重复的 key"
-        },
-        {
-          "key": "C",
-          "text": "map 底层红黑树，key 有序，增删查 O(log n)"
-        },
-        {
-          "key": "D",
-          "text": "unordered_map 底层哈希表，平均 O(1)，遍历无序"
-        }
-      ],
-      "answer": [
-        "A",
-        "C",
-        "D"
-      ],
-      "explanation": "C 错：map 的 key 唯一，重复插入会失败/覆盖，允许重复键的是 multimap。\n\n需要有序遍历或稳定最坏延迟选 map；追求平均吞吐且 key 有好的哈希函数选 unordered_map，嵌入式实时场景要警惕哈希扩容的不确定延迟。"
-    },
-    {
-      "id": "algo-001",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "数组",
-        "链表"
-      ],
-      "question": "场景：需要频繁按下标随机访问、很少插入删除，且希望缓存友好，应该选？",
-      "options": [
-        {
-          "key": "A",
-          "text": "数组（连续内存）"
-        },
-        {
-          "key": "B",
-          "text": "单链表"
-        },
-        {
-          "key": "C",
-          "text": "双向链表"
-        },
-        {
-          "key": "D",
-          "text": "哈希表"
-        }
-      ],
-      "answer": "A",
-      "explanation": "数组随机访问 O(1)、内存连续对 CPU 缓存友好；链表插入删除 O(1) 但访问 O(n)，且每个节点额外存指针，嵌入式 RAM 紧张时开销明显。\n\n选数据结构先看主要操作是「查」还是「改」，再看内存约束。"
-    },
-    {
-      "id": "algo-002",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "快慢指针",
-        "链表环"
-      ],
-      "question": "不借助额外存储，判断单链表是否有环，经典方法是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "快慢指针（Floyd 判圈），快指针走 2 步慢指针走 1 步，相遇即有环"
-        },
-        {
-          "key": "B",
-          "text": "给每个节点加 visited 标记"
-        },
-        {
-          "key": "C",
-          "text": "反转链表"
-        },
-        {
-          "key": "D",
-          "text": "遍历到 NULL 即可判断"
-        }
-      ],
-      "answer": "A",
-      "explanation": "有环时快指针必然在环内追上慢指针，时间 O(n)、空间 O(1)。进一步：相遇点到环入口的距离等于头节点到环入口的距离，可定位环入口；环长度靠相遇后快指针单独走一圈计数。"
-    },
-    {
-      "id": "algo-003",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "哈希",
-        "两数之和"
-      ],
-      "question": "无序数组中找两个数之和等于 target，时间复杂度最优的方法是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "双重循环枚举，O(n²)"
-        },
-        {
-          "key": "B",
-          "text": "排序后双指针，O(n log n)"
-        },
-        {
-          "key": "C",
-          "text": "二分查找，O(n log n)"
-        },
-        {
-          "key": "D",
-          "text": "哈希表存已遍历值，O(n)"
-        }
-      ],
-      "answer": "D",
-      "explanation": "每到一个元素 x，查 target-x 是否在哈希表里，在就命中，不在就存入 x，一次遍历完成。\n\n代价是 O(n) 空间，属于空间换时间；内存极度受限的 MCU 场景可能退回 O(n²) 暴力省内存。"
-    },
-    {
-      "id": "algo-004",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "双指针",
-        "三数之和"
-      ],
-      "question": "三数之和为 0 且要求结果去重，标准解法是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "三重循环，O(n³)"
-        },
-        {
-          "key": "B",
-          "text": "单个哈希表，O(n)"
-        },
-        {
-          "key": "C",
-          "text": "递归枚举，O(2ⁿ)"
-        },
-        {
-          "key": "D",
-          "text": "排序后固定一个数，再用左右双指针，O(n²)"
-        }
-      ],
-      "answer": "D",
-      "explanation": "排序让相同值相邻，方便跳过重复；内层双指针根据当前和与 0 的大小关系收缩。\n\n去重是这题真正的难点：固定位、左指针、右指针三处都要跳过相邻重复值，面试手写时要主动说明。"
-    },
-    {
-      "id": "algo-005",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "滑动窗口"
-      ],
-      "question": "求满足和 ≥ target 的最短连续子数组，滑动窗口的时间复杂度是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "O(log n)"
-        },
-        {
-          "key": "B",
-          "text": "O(n²)"
-        },
-        {
-          "key": "C",
-          "text": "O(n)，每个元素最多进、出窗口各一次"
-        },
-        {
-          "key": "D",
-          "text": "O(n log n)"
-        }
-      ],
-      "answer": "C",
-      "explanation": "右指针扩张累加，满足条件后左指针不断收缩并更新最小长度，看似两层循环实际总操作 O(n)。\n\n滑动窗口适用于「连续子数组/子串 + 单调性」的题，正数数组才有单调性，含负数要换前缀和。"
-    },
-    {
-      "id": "algo-006",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "Kadane",
-        "动态规划"
-      ],
-      "question": "最大子数组和的 Kadane（DP）算法，状态转移的核心选择是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "全部元素求和"
-        },
-        {
-          "key": "B",
-          "text": "每步在「从当前元素重新开始」和「接上前面的最大和」之间取较大值"
-        },
-        {
-          "key": "C",
-          "text": "把所有正数累加"
-        },
-        {
-          "key": "D",
-          "text": "排序后取最大元素"
-        }
-      ],
-      "answer": "B",
-      "explanation": "转移式：\n\n```c\ncur = max(nums[i], cur + nums[i]);\nbest = max(best, cur);\n```\n\n前面的和已经是负数时，接上只会拖累当前元素，不如重新起一个子数组，这是理解 DP「无后效性」的经典入门题。"
-    },
-    {
-      "id": "algo-007",
-      "category": "算法",
-      "type": "multiple",
-      "difficulty": 1,
-      "tags": [
-        "排序",
-        "复杂度"
-      ],
-      "question": "下列平均时间复杂度为 O(n log n) 的排序有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "归并排序"
-        },
-        {
-          "key": "B",
-          "text": "堆排序"
-        },
-        {
-          "key": "C",
-          "text": "快速排序"
-        },
-        {
-          "key": "D",
-          "text": "冒泡排序"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C"
-      ],
-      "explanation": "冒泡、插入、选择都是 O(n²)。注意快排最坏退化到 O(n²)（已有序+固定基准），归并和堆排最坏仍是 O(n log n)。"
-    },
-    {
-      "id": "algo-008",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "稳定排序"
-      ],
-      "question": "下列属于稳定排序（相等元素相对顺序不变）的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "堆排序"
-        },
-        {
-          "key": "B",
-          "text": "选择排序"
-        },
-        {
-          "key": "C",
-          "text": "快速排序"
-        },
-        {
-          "key": "D",
-          "text": "归并排序"
-        }
-      ],
-      "answer": "D",
-      "explanation": "归并在合并时相等元素先取左侧，天然稳定；快排交换、堆排序调整、选择排序交换都可能改变相等元素顺序。\n\n工程意义：多关键字排序（先按成绩再按姓名）时稳定性保证前一轮排序结果不被破坏。"
-    },
-    {
-      "id": "algo-009",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "栈",
-        "括号匹配"
-      ],
-      "question": "判断括号字符串是否有效（正确嵌套配对），最适合的数据结构是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "二叉树"
-        },
-        {
-          "key": "B",
-          "text": "栈，左括号入栈，右括号匹配栈顶"
-        },
-        {
-          "key": "C",
-          "text": "队列"
-        },
-        {
-          "key": "D",
-          "text": "单向链表"
-        }
-      ],
-      "answer": "B",
-      "explanation": "最近打开的括号要最先闭合，正是后进先出。最终栈为空且中途无失配才有效。函数调用栈、中断嵌套保存现场本质也是同一个结构。"
-    },
-    {
-      "id": "algo-010",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "二叉树",
-        "遍历"
-      ],
-      "question": "二叉树的前序（先序）遍历，节点访问顺序是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "按层从左到右"
-        },
-        {
-          "key": "B",
-          "text": "根 → 左 → 右"
-        },
-        {
-          "key": "C",
-          "text": "左 → 右 → 根"
-        },
-        {
-          "key": "D",
-          "text": "左 → 根 → 右"
-        }
-      ],
-      "answer": "B",
-      "explanation": "三种深度遍历只差根的位置：前序根左右、中序左根右、后序左右根；层序遍历靠队列实现。\n\nBST 的中序遍历得到有序序列，这是常考性质；递归写法本质是函数调用栈，可用显式栈改迭代。"
-    },
-    {
-      "id": "algo-011",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "二分查找"
-      ],
-      "question": "二分查找能够成立的前提条件是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "数据有序且支持 O(1) 随机访问（数组）"
-        },
-        {
-          "key": "B",
-          "text": "必须用链表存储"
-        },
-        {
-          "key": "C",
-          "text": "数据量足够大即可"
-        },
-        {
-          "key": "D",
-          "text": "数据可以无序"
-        }
-      ],
-      "answer": "A",
-      "explanation": "每次比较后靠有序性排除一半区间，O(log n)。链表虽然有序但取中间节点 O(n)，二分退化成 O(n log n)，没有意义。\n\n嵌入式常考：在有序寄存器表/查找表里定位，以及防 mid 溢出写 `left + (right-left)/2`。"
-    },
-    {
-      "id": "algo-012",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "双指针",
-        "原地算法"
-      ],
-      "question": "用快慢双指针原地移除数组中所有等于 val 的元素，额外空间复杂度是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "O(1)"
-        },
-        {
-          "key": "B",
-          "text": "O(n²)"
-        },
-        {
-          "key": "C",
-          "text": "O(n)"
-        },
-        {
-          "key": "D",
-          "text": "O(log n)"
-        }
-      ],
-      "answer": "A",
-      "explanation": "慢指针指向待写入位置，快指针扫描，遇到非 val 就覆盖到慢指针位置并前进，返回慢指针即新长度。\n\n原地算法在 RAM 受限的嵌入式场景特别有价值，不用开第二块缓冲区。"
-    },
-    {
-      "id": "algo-013",
-      "category": "算法",
-      "type": "text",
-      "difficulty": 1,
-      "tags": [
-        "递归"
-      ],
-      "question": "写一个递归函数之前，必须先想清楚哪三件事？",
-      "options": null,
-      "answer": [
-        "终止条件",
-        "返回值",
-        "递归逻辑"
-      ],
-      "explanation": "递归三要素：\n\n1. **终止条件**：什么时候直接返回，缺了就无限递归栈溢出\n2. **返回值含义**：递归函数给上层返回什么\n3. **单层逻辑**：当前层做什么、如何用更小规模的子问题结果\n\n嵌入式里递归深度不可控，RTOS 任务栈又小，能用迭代/显式栈替代通常更安全。"
-    },
-    {
-      "id": "algo-014",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "插入排序"
-      ],
-      "question": "直接插入排序最好情况能达到 O(n)，前提是数据？",
-      "options": [
-        {
-          "key": "A",
-          "text": "全部相等且逆序"
-        },
-        {
-          "key": "B",
-          "text": "已经基本有序，每个元素只比较一次就找到位置"
-        },
-        {
-          "key": "C",
-          "text": "完全逆序"
-        },
-        {
-          "key": "D",
-          "text": "随机排列"
-        }
-      ],
-      "answer": "B",
-      "explanation": "插入排序对近乎有序的数据非常高效，这也是它和希尔排序、快排小分区配合的原因。平均和最坏都是 O(n²)，空间 O(1)，稳定。"
-    },
-    {
-      "id": "algo-015",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "希尔排序"
-      ],
-      "question": "希尔排序的核心思想是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "按增量 h 把数组分组做插入排序，逐步把 h 缩小到 1"
-        },
-        {
-          "key": "B",
-          "text": "选基准两侧交换"
-        },
-        {
-          "key": "C",
-          "text": "构建大顶堆"
-        },
-        {
-          "key": "D",
-          "text": "递归分治再合并"
-        }
-      ],
-      "answer": "A",
-      "explanation": "先用较大增量让元素大步移动、形成宏观有序，再缩小增量细化，最后 h=1 时已经接近有序，插入排序代价很小。平均约 O(n^1.3)，不稳定。"
-    },
-    {
-      "id": "algo-016",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "冒泡排序"
-      ],
-      "question": "冒泡排序执行完一轮相邻比较交换后，效果是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "数组逆序"
-        },
-        {
-          "key": "B",
-          "text": "最小值到了中间"
-        },
-        {
-          "key": "C",
-          "text": "整个数组立即有序"
-        },
-        {
-          "key": "D",
-          "text": "当前未排序部分的最大值被交换到末尾"
-        }
-      ],
-      "answer": "D",
-      "explanation": "每轮把最大值「冒泡」到尾部，n-1 轮完成。加标志位后若一轮无交换可提前结束，最好 O(n)。稳定但平均 O(n²)，工程上很少直接用。"
-    },
-    {
-      "id": "algo-017",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "快速排序",
-        "退化"
-      ],
-      "question": "快速排序最坏退化到 O(n²)，典型发生在？",
-      "options": [
-        {
-          "key": "A",
-          "text": "数据随机分布"
-        },
-        {
-          "key": "B",
-          "text": "每次选到的基准都是当前最大或最小值，分区极不均衡"
-        },
-        {
-          "key": "C",
-          "text": "三数取中选基准"
-        },
-        {
-          "key": "D",
-          "text": "随机选择基准"
-        }
-      ],
-      "answer": "B",
-      "explanation": "已排序数组且固定选首元素做基准就是最坏场景，递归深度变 n。随机选基准或三数取中可把最坏概率降到极低。快排平均 O(n log n)，不稳定。"
-    },
-    {
-      "id": "algo-018",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "选择排序"
-      ],
-      "question": "直接选择排序每一轮的动作是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "在未排序部分找最小值，与当前位置交换"
-        },
-        {
-          "key": "B",
-          "text": "构建堆"
-        },
-        {
-          "key": "C",
-          "text": "二分插入元素"
-        },
-        {
-          "key": "D",
-          "text": "相邻元素两两交换"
-        }
-      ],
-      "answer": "A",
-      "explanation": "无论数据如何比较次数都 O(n²)，但交换次数最多 n-1 次，适合交换代价高的场景。不稳定，O(1) 空间。"
-    },
-    {
-      "id": "algo-019",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "堆排序"
-      ],
-      "question": "堆排序依赖的结构和复杂度是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "用数组表示的完全二叉树（大顶堆），O(n log n) 且 O(1) 辅助空间"
-        },
-        {
-          "key": "B",
-          "text": "栈，O(n log n)"
-        },
-        {
-          "key": "C",
-          "text": "哈希表，O(n)"
-        },
-        {
-          "key": "D",
-          "text": "链表，O(n²)"
-        }
-      ],
-      "answer": "A",
-      "explanation": "先建大顶堆，再反复把堆顶（最大值）与末尾交换并下沉调整。最坏也是 O(n log n)，但跳跃式访问缓存不友好，实际常比快排慢；优先队列底层就是堆。"
-    },
-    {
-      "id": "algo-020",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "归并排序"
-      ],
-      "question": "关于归并排序的特点，正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "最坏 O(n²)"
-        },
-        {
-          "key": "B",
-          "text": "分治递归拆分再有序合并，稳定，O(n log n)，需 O(n) 辅助空间"
-        },
-        {
-          "key": "C",
-          "text": "不稳定"
-        },
-        {
-          "key": "D",
-          "text": "原地排序，O(1) 空间"
-        }
-      ],
-      "answer": "B",
-      "explanation": "归并最坏仍 O(n log n) 且稳定，代价是 O(n) 额外内存。外部排序（数据大于内存）主要靠它；链表归并可以省掉额外数组空间。"
-    },
-    {
-      "id": "algo-021",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "循环队列"
-      ],
-      "question": "循环队列牺牲一个存储单元来区分满和空，判满条件是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "(rear + 1) % n == front"
-        },
-        {
-          "key": "B",
-          "text": "front == 0"
-        },
-        {
-          "key": "C",
-          "text": "rear == front"
-        },
-        {
-          "key": "D",
-          "text": "rear == n"
-        }
-      ],
-      "answer": "A",
-      "explanation": "rear==front 被用来表示空，所以满时 rear 只能走到 front 的前一格，取模实现环形回绕。也可以用额外计数或标志位实现不浪费单元的版本。"
-    },
-    {
-      "id": "algo-022",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "循环队列"
-      ],
-      "question": "循环队列中当前元素个数的计算公式是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "n"
-        },
-        {
-          "key": "B",
-          "text": "rear - front"
-        },
-        {
-          "key": "C",
-          "text": "(rear - front + n) % n"
-        },
-        {
-          "key": "D",
-          "text": "rear + front"
-        }
-      ],
-      "answer": "C",
-      "explanation": "加 n 防止 rear 回绕后小于 front 出现负数，再取模。环形缓冲区（串口 DMA 收发、音频流）用的就是这套索引。"
-    },
-    {
-      "id": "algo-023",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "队列"
-      ],
-      "question": "队列最基本的特征是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "后进先出 LIFO"
-        },
-        {
-          "key": "B",
-          "text": "随机访问"
-        },
-        {
-          "key": "C",
-          "text": "先进先出 FIFO"
-        },
-        {
-          "key": "D",
-          "text": "按优先级出"
-        }
-      ],
-      "answer": "C",
-      "explanation": "栈是后进先出，队列是先进先出。任务就绪队列、消息队列、数据字节流缓冲都靠队列维持顺序。"
-    },
-    {
-      "id": "algo-024",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "双端队列"
-      ],
-      "question": "双端队列（deque）的含义是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "元素按优先级自动排序"
-        },
-        {
-          "key": "B",
-          "text": "队头和队尾都可以进行插入和删除"
-        },
-        {
-          "key": "C",
-          "text": "容量固定不可扩"
-        },
-        {
-          "key": "D",
-          "text": "只能从一端操作"
-        }
-      ],
-      "answer": "B",
-      "explanation": "deque 同时支持栈和队列的用法，受限双端队列还能模拟栈/队列。滑动窗口最大值这类题常用单调双端队列 O(n) 解决。"
-    },
-    {
-      "id": "algo-025",
-      "category": "算法",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "二叉搜索树"
-      ],
-      "question": "对二叉搜索树（BST）做中序遍历，得到的序列是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "按 key 升序排列的有序序列"
-        },
-        {
-          "key": "B",
-          "text": "层序"
-        },
-        {
-          "key": "C",
-          "text": "逆序"
-        },
-        {
-          "key": "D",
-          "text": "随机顺序"
-        }
-      ],
-      "answer": "A",
-      "explanation": "BST 定义就是左子树都小于根、右子树都大于根，中序「左根右」正好输出有序结果。树退化成链表时查找变 O(n)，所以需要 AVL/红黑树维持平衡。"
-    },
-    {
-      "id": "algo-026",
-      "category": "算法",
-      "type": "multiple",
-      "difficulty": 3,
-      "tags": [
-        "AVL",
-        "平衡树"
-      ],
-      "question": "关于 AVL 平衡二叉树，下列说法正确的有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "左右子树本身也都是 AVL 树"
-        },
-        {
-          "key": "B",
-          "text": "查找稳定在 O(log n)"
-        },
-        {
-          "key": "C",
-          "text": "插入/删除后可能需要单旋或双旋恢复平衡"
-        },
-        {
-          "key": "D",
-          "text": "任意节点左右子树高度差不超过 1"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C",
-        "D"
-      ],
-      "explanation": "AVL 用严格平衡保证查询快，但维护平衡的旋转代价高；红黑树放宽到近似平衡，插入旋转更少，因此 Linux 内核（CFS 调度、内存管理）大量用红黑树。"
-    },
-    {
-      "id": "os-006",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "进程",
-        "线程"
-      ],
-      "question": "同一进程内的多个线程，它们共享和独有的分别是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "连栈都共享"
-        },
-        {
-          "key": "B",
-          "text": "所有资源都独有"
-        },
-        {
-          "key": "C",
-          "text": "共享地址空间、全局变量、文件描述符；各自独有栈和寄存器上下文"
-        },
-        {
-          "key": "D",
-          "text": "全局变量独有，栈共享"
-        }
-      ],
-      "answer": "C",
-      "explanation": "线程轻量的根源就是共享进程的大部分资源，只保留自己的栈、线程局部存储和寄存器。\n\n**陷阱**：共享意味着全局变量、堆数据的并发访问必须加锁；栈是独有的，所以局部变量天然线程安全。"
-    },
-    {
-      "id": "os-007",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "协程"
-      ],
-      "question": "协程相比内核线程，最突出的特点是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "由内核抢占式调度"
-        },
-        {
-          "key": "B",
-          "text": "拥有独立进程地址空间"
-        },
-        {
-          "key": "C",
-          "text": "用户态协作式调度，没有内核态切换开销，非抢占，上下文切换极快"
-        },
-        {
-          "key": "D",
-          "text": "天然并行利用多核"
-        }
-      ],
-      "answer": "C",
-      "explanation": "协程靠主动让出执行权切换，一个线程内同一时刻只有一个协程在跑，不需要锁。\n\n缺点是一个协程阻塞会卡住整个线程，且单线程内不能利用多核；高并发 IO 框架（Go goroutine、Python asyncio）都基于这个思路。"
-    },
-    {
-      "id": "os-008",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "vfork",
-        "fork"
-      ],
-      "question": "vfork 和 fork 的关键区别是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "vfork 不复制 PID"
-        },
-        {
-          "key": "B",
-          "text": "vfork 创建的是线程"
-        },
-        {
-          "key": "C",
-          "text": "vfork 子进程共享父进程地址空间，且保证子进程先运行直到调用 exec 或 _exit"
-        },
-        {
-          "key": "D",
-          "text": "两者完全等价"
-        }
-      ],
-      "answer": "C",
-      "explanation": "vfork 设计目的就是子进程马上 exec 加载新程序，复制地址空间纯属浪费，所以直接共享并阻塞父进程。\n\n现代 fork 加 COW 后 vfork 已很少用，且子进程里乱改父进程数据非常危险，新代码基本不用。"
-    },
-    {
-      "id": "os-009",
-      "category": "操作系统",
-      "type": "multiple",
-      "difficulty": 1,
-      "tags": [
-        "进程状态"
-      ],
-      "question": "经典进程五状态模型包含哪些？",
-      "options": [
-        {
-          "key": "A",
-          "text": "创建"
-        },
-        {
-          "key": "B",
-          "text": "就绪"
-        },
-        {
-          "key": "C",
-          "text": "执行"
-        },
-        {
-          "key": "D",
-          "text": "终止"
-        },
-        {
-          "key": "E",
-          "text": "阻塞"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C",
-        "D",
-        "E"
-      ],
-      "explanation": "状态转换：就绪→执行靠调度，执行→就绪靠时间片用完，执行→阻塞靠 IO/等待请求，阻塞→就绪靠事件完成。\n\n注意阻塞是主动的、不能直接从阻塞到执行，必须先回到就绪再被调度。"
-    },
-    {
-      "id": "os-010",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "共享内存",
-        "IPC"
-      ],
-      "question": "共享内存为什么是速度最快的进程间通信方式？",
-      "options": [
-        {
-          "key": "A",
-          "text": "数据压缩后传输"
-        },
-        {
-          "key": "B",
-          "text": "内核帮忙做了两次缓冲拷贝"
-        },
-        {
-          "key": "C",
-          "text": "走网络协议栈传输"
-        },
-        {
-          "key": "D",
-          "text": "多个进程把同一块物理内存映射到各自地址空间，读写不经过内核、没有数据拷贝"
-        }
-      ],
-      "answer": "D",
-      "explanation": "管道、消息队列都要经过内核缓冲区复制，共享内存进程直接 load/store 同一块物理页。\n\n**陷阱**：共享内存本身不提供同步，一个进程写时另一个可能读到半成品，必须配合信号量/互斥锁/信号使用。"
-    },
-    {
-      "id": "os-011",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "僵尸进程"
-      ],
-      "question": "僵尸进程是怎么产生的？",
-      "options": [
-        {
-          "key": "A",
-          "text": "父进程先于子进程退出"
-        },
-        {
-          "key": "B",
-          "text": "子进程退出后，父进程没有调用 wait/waitpid 回收，退出描述符一直保留"
-        },
-        {
-          "key": "C",
-          "text": "进程被 SIGKILL 杀死"
-        },
-        {
-          "key": "D",
-          "text": "进程占用 CPU 过高"
-        }
-      ],
-      "answer": "B",
-      "explanation": "子进程退出后内核保留它的退出码和少量信息等父进程来取，父进程不回收就一直是 Z 状态。\n\n危害：僵尸进程占用 PID 槽位，大量堆积会导致无法创建新进程。它本身不占内存，kill 不掉，只能让它爹回收，或者杀掉父进程让 init 接管。"
-    },
-    {
-      "id": "os-012",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "孤儿进程"
-      ],
-      "question": "孤儿进程指的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "没有终端的进程"
-        },
-        {
-          "key": "B",
-          "text": "父进程先退出，子进程还在运行，被 1 号 init 进程收养"
-        },
-        {
-          "key": "C",
-          "text": "后台运行的进程"
-        },
-        {
-          "key": "D",
-          "text": "子进程退出后没人回收"
-        }
-      ],
-      "answer": "B",
-      "explanation": "孤儿进程是正常现象，init/systemd 收养后会自动 wait 回收，不会变成僵尸。\n\n守护进程的实现就是故意 fork 后让父进程退出，再 setsid 脱离终端，本质上主动成为孤儿进程。"
-    },
-    {
-      "id": "os-013",
-      "category": "操作系统",
-      "type": "multiple",
-      "difficulty": 3,
-      "tags": [
-        "死锁"
-      ],
-      "question": "死锁产生的四个必要条件是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "环路等待条件"
-        },
-        {
-          "key": "B",
-          "text": "请求并保持条件"
-        },
-        {
-          "key": "C",
-          "text": "互斥条件"
-        },
-        {
-          "key": "D",
-          "text": "不可剥夺条件"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C",
-        "D"
-      ],
-      "explanation": "四个条件缺一不可，所以破坏任意一个即可预防：\n\n- 一次性申请全部资源 → 破坏请求保持\n- 申请不到就释放已占有资源 → 破坏不可剥夺\n- 资源按序号有序申请 → 破坏环路等待\n\n面试常让现场写两个锁顺序相反导致死锁的例子并给修复方案。"
-    },
-    {
-      "id": "os-014",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "加锁",
-        "单核"
-      ],
-      "question": "单核 CPU 上写多线程程序，共享数据还需要加锁吗？",
-      "options": [
-        {
-          "key": "A",
-          "text": "需要，时间片切换可能在多条指令中间打断线程，共享数据仍会处于不一致状态"
-        },
-        {
-          "key": "B",
-          "text": "不需要，单核不存在真正并行"
-        },
-        {
-          "key": "C",
-          "text": "只有中断里才需要"
-        },
-        {
-          "key": "D",
-          "text": "加锁会导致单核死锁所以不能加"
-        }
-      ],
-      "answer": "A",
-      "explanation": "线程在任意指令边界都可能被调度器切走，比如 count++ 读-改-写三步只做了一半，另一个线程就会读到错误值。\n\n锁在单核上的意义主要是保证临界区不被切换/中断打断；RTOS 里还会用到关调度、关中断这类更轻的保护。"
-    },
-    {
-      "id": "os-015",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "读写锁"
-      ],
-      "question": "读写锁相比普通互斥锁，优势在于？",
-      "options": [
-        {
-          "key": "A",
-          "text": "多个读者可以并发持有，写者独占，读多写少场景并发度高"
-        },
-        {
-          "key": "B",
-          "text": "完全不需要同步"
-        },
-        {
-          "key": "C",
-          "text": "写者也能并发"
-        },
-        {
-          "key": "D",
-          "text": "任何场景都比互斥锁快"
-        }
-      ],
-      "answer": "A",
-      "explanation": "读不修改数据所以可共享，写必须排他且等待所有读者退出。\n\n写少的配置表、路由表用读写锁收益明显；读写各半时锁自身开销可能比 mutex 还大，按实际比例选。"
-    },
-    {
-      "id": "os-016",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "信号量",
-        "PV操作"
-      ],
-      "question": "二值/计数信号量的 P 操作（wait/down）执行什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "什么都不做"
-        },
-        {
-          "key": "B",
-          "text": "直接唤醒所有线程"
-        },
-        {
-          "key": "C",
-          "text": "计数加 1 并唤醒等待者"
-        },
-        {
-          "key": "D",
-          "text": "计数减 1；减完小于 0（或原值为 0）则阻塞等待"
-        }
-      ],
-      "answer": "D",
-      "explanation": "P 是申请资源（通过则减 1，没资源就排队），V 是释放资源（加 1 并唤醒一个等待者）。\n\n互斥锁强调所有权（谁加谁解），信号量只看计数，可用于线程间、进程间的同步与资源计数，生产者消费者模型标配。"
-    },
-    {
-      "id": "os-017",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "线程池"
-      ],
-      "question": "CPU 密集型任务，线程池大小一般设为？",
-      "options": [
-        {
-          "key": "A",
-          "text": "越大越好"
-        },
-        {
-          "key": "B",
-          "text": "约等于 CPU 核数（核数+1）"
-        },
-        {
-          "key": "C",
-          "text": "核数的 5 倍"
-        },
-        {
-          "key": "D",
-          "text": "固定 1 个"
-        }
-      ],
-      "answer": "B",
-      "explanation": "CPU 密集时线程基本一直在算，开太多只会增加切换开销，核数个线程刚好打满 CPU。\n\nIO 密集（等网络/磁盘）线程多数时间在阻塞，可以开更多，经验公式：线程数 = 核数 ×（1+等待时间/计算时间）。"
-    },
-    {
-      "id": "os-018",
-      "category": "操作系统",
-      "type": "multiple",
-      "difficulty": 3,
-      "tags": [
-        "epoll",
-        "ET",
-        "LT"
-      ],
-      "question": "关于 epoll 的 ET 边缘触发模式，正确的有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "状态变化时只通知一次，必须循环读到 EAGAIN 才算读干净"
-        },
-        {
-          "key": "B",
-          "text": "必须配合非阻塞 fd，避免阻塞读饿死其他连接"
-        },
-        {
-          "key": "C",
-          "text": "减少事件重复通知，高并发下效率高于 LT"
-        },
-        {
-          "key": "D",
-          "text": "可以直接用阻塞读，语义和 LT 一样"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C"
-      ],
-      "explanation": "LT 没读完会反复通知，编程简单是默认模式；ET 只在数据到来的边沿通知一次，漏读就再也不会被唤醒。\n\n正确姿势：fd 设 O_NONBLOCK，while(read) 直到返回 EAGAIN，write 同理处理部分写入。"
-    },
-    {
-      "id": "os-019",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "信号"
-      ],
-      "question": "下列信号中，既不能被捕获也不能被忽略，管理员一定能杀掉进程的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "SIGINT（2）"
-        },
-        {
-          "key": "B",
-          "text": "SIGCHLD（17）"
-        },
-        {
-          "key": "C",
-          "text": "SIGKILL（9）和 SIGSTOP（19）"
-        },
-        {
-          "key": "D",
-          "text": "SIGALRM（14）"
-        }
-      ],
-      "answer": "C",
-      "explanation": "SIGKILL 直接由内核终止进程，不给处理机会；SIGSTOP 强制暂停。\n\n普通 kill 杀不掉的卡死进程（比如陷在不可中断睡眠 D 状态）要先看 /proc 里卡在哪，D 状态连 SIGKILL 也要等 IO 返回。"
-    },
-    {
-      "id": "os-020",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "用户态",
-        "内核态"
-      ],
-      "question": "用户态程序通过哪些途径会进入内核态？",
-      "options": [
-        {
-          "key": "A",
-          "text": "进程切换线程时"
-        },
-        {
-          "key": "B",
-          "text": "只有系统调用一种"
-        },
-        {
-          "key": "C",
-          "text": "系统调用（主动）、异常/缺页、设备中断"
-        },
-        {
-          "key": "D",
-          "text": "普通函数调用"
-        }
-      ],
-      "answer": "C",
-      "explanation": "区分用户态/内核态是为了保护：清内存、改页表这类危险指令只能内核执行，用户程序通过受控的系统调用请求服务。\n\n系统调用是主动陷入，缺页和中断是被动进入，三者都要经过内核的中断/异常向量。"
-    },
-    {
-      "id": "os-021",
-      "category": "操作系统",
-      "type": "multiple",
-      "difficulty": 3,
-      "tags": [
-        "页表",
-        "虚拟内存"
-      ],
-      "question": "引入虚拟内存和页表，带来的好处有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "每个进程独占完整虚拟地址空间，物理内存不够也能跑"
-        },
-        {
-          "key": "B",
-          "text": "物理页可以零散分配，虚拟地址仍然连续"
-        },
-        {
-          "key": "C",
-          "text": "页表项带权限位，实现读写/用户内核态内存保护"
-        },
-        {
-          "key": "D",
-          "text": "进程之间地址空间隔离，互不影响"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C",
-        "D"
-      ],
-      "explanation": "页表是虚拟地址到物理地址的映射，按页（通常 4K）管理，避免了为每个字节建映射的巨大开销。\n\nMMU 翻译地址，TLB 缓存频繁使用的映射；没有 MMU 的 MCU（如 Cortex-M）无法支持这种完整虚拟内存。"
-    },
-    {
-      "id": "os-022",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 2,
       "tags": [
         "malloc",
-        "brk",
-        "mmap"
+        "内存碎片",
+        "FreeRTOS",
+        "heap_4",
+        "长期稳定"
       ],
-      "question": "glibc 的 malloc 对小块和大块内存，底层分别走什么？",
+      "question": "在需要 7×24 小时连续运行的 STM32F407 + FreeRTOS 智能天气时钟中，为什么不建议在每分钟一次的 ESP32 HTTP/JSON 报文解析里频繁使用标准库 `malloc/free` 申请不同尺寸的零碎内存？",
       "options": [
         {
           "key": "A",
-          "text": "全部用 brk"
+          "text": "Cortex-M4 硬件不支持动态堆寻址，`malloc` 申请的内存只能被 `main` 函数访问而不能被任务访问"
         },
         {
           "key": "B",
-          "text": "小块用 mmap，大块用 brk"
+          "text": "标准库 `malloc` 在 STM32 上每次调用都会擦写一次内部 Flash，频繁调用会迅速磨坏芯片"
         },
         {
           "key": "C",
-          "text": "全部用 mmap"
+          "text": "长期变长分配释放易产生外部碎片导致“总空闲够却分配失败”，且默认非线程安全、耗时不确定"
         },
         {
           "key": "D",
-          "text": "小于约 128K 用 brk 扩展堆，大于 128K 直接 mmap 匿名映射"
-        }
-      ],
-      "answer": "D",
-      "explanation": "brk 移动堆顶，分配器内部用空闲链表（池化）管理，减少系统调用；大块 mmap 的好处是 free 时直接 munmap 还给系统，不会被 brk 高水位锁住。\n\n阈值可通过 mallopt 调整；嵌入式里常用更精简的分配器（tlsf、jemalloc）。"
-    },
-    {
-      "id": "os-023",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "缺页中断"
-      ],
-      "question": "进程首次访问一块已 malloc 但还没物理页的内存，硬件触发什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "自动跳过该访问"
-        },
-        {
-          "key": "B",
-          "text": "编译期报错"
-        },
-        {
-          "key": "C",
-          "text": "缺页异常，内核分配物理页、填好页表后指令重新执行"
-        },
-        {
-          "key": "D",
-          "text": "立即段错误终止"
+          "text": "FreeRTOS 任务切换时会自动清空整个标准库 Heap 区，导致任务恢复后 `malloc` 数据丢失"
         }
       ],
       "answer": "C",
-      "explanation": "这是按需分页的核心：访问合法但未分配的页，缺页中断里补上；访问根本不合法的地址（野指针、越界）才是 SIGSEGV。\n\n区分：minor fault 页已在内存（如共享、回收），major fault 要从磁盘读回，代价高得多。"
+      "explanation": "嵌入式产品跑 10 分钟没问题、跑 7 天莫名死机，头号元凶之一就是**堆内存外部碎片**。频繁申请/释放大小不一的 JSON 节点，会把原本连续的堆切得支离破碎——哪怕系统还剩 20KB 空闲，想申请一块连续的 2KB 缓冲照样返回 `NULL`。此外，newlib/ARMCLib 的标准 `malloc` 默认没有针对 FreeRTOS 加锁，多任务并发调会直接踩坏堆链表，且查找空闲块的时间不可预测。实战标准解法是：**静态预分配固定缓冲区 / 定长内存池**，若确实要动态分配则统一用 FreeRTOS 的 `pvPortMalloc` + `heap_4`（支持相邻空闲块自动合并 + 内置调度器挂起互斥）。\n\nB 错在堆在 SRAM 不在 Flash；A 和 D 纯属无中生有。"
     },
     {
-      "id": "os-024",
-      "category": "操作系统",
+      "id": "v2-c-str-1",
+      "category": "C语言核心",
       "type": "single",
       "difficulty": 2,
       "tags": [
-        "mmap"
+        "字符串字面量",
+        "字符数组",
+        "rodata",
+        "sizeof"
       ],
-      "question": "mmap 内存映射最典型的使用场景是？",
+      "question": "在 32 位 STM32 工程的函数内部定义以下两个变量，下列判断完全正确的是？\n```c\nchar *s1 = \"AT+RST\";\nchar  s2[] = \"AT+RST\";\n```",
       "options": [
         {
           "key": "A",
-          "text": "声明栈上局部变量"
+          "text": "`s1` 和 `s2` 都直接指向 Flash 中的同一段字面量，唯一区别是 `s2` 末尾没有 `'\\0'`"
         },
         {
           "key": "B",
-          "text": "大文件频繁读写、进程间共享内存、硬件寄存器映射"
+          "text": "`sizeof(s1)` 为 4、`sizeof(s2)` 为 7；修改 `s2[0]` 合法，修改 `s1[0]` 属未定义行为（写只读区）"
         },
         {
           "key": "C",
-          "text": "字符串常量存储"
+          "text": "`sizeof(s1)` 与 `sizeof(s2)` 均为 7，且 `s1[0] = 'a'` 与 `s2[0] = 'a'` 均合法"
         },
         {
           "key": "D",
-          "text": "分配几个字节的小对象"
+          "text": "`sizeof(s1)` 为 4、`sizeof(s2)` 为 6；两者内容都存放在栈上，函数返回后均可安全修改"
         }
       ],
       "answer": "B",
-      "explanation": "mmap 把文件或设备映射到地址空间，读写指针就等于操作文件，省掉 read/write 的用户-内核拷贝。\n\n驱动里 mmap 实现常配合 remap_pfn_range 把物理 IO 映射给用户态；多进程共享同一映射靠它实现。"
+      "explanation": "`s1` 是一个 `char *` 指针变量（32 位平台占 **4 字节**），它本身在栈上，但指向的是位于 `.rodata` 只读段（Flash）的字符串字面量 `\"AT+RST\\0\"`；去写 `s1[0] = 'a'` 属于修改字符串字面量（UB，在 STM32 写 Flash 或 Linux 写只读页直接触发异常），所以工程上强烈建议写成 `const char *s1 = \"AT+RST\";` 让编译器帮你拦截误写。而 `s2` 是栈上的字符数组，编译器会把 `\"AT+RST\\0\"`（含末尾 `'\\0'` 共 **7 字节**）拷贝一份到栈上，因此 `sizeof(s2) == 7` 且可以随意修改 `s2[0]`。\n\nC 混为一谈；D 漏算了末尾 `'\\0'` 且误把字面量当栈内存；A 错在 `s2` 有完整拷贝且自带 `'\\0'`。"
     },
     {
-      "id": "os-025",
-      "category": "操作系统",
-      "type": "multiple",
+      "id": "v2-c-str-2",
+      "category": "C语言核心",
+      "type": "text",
+      "difficulty": 2,
+      "tags": [
+        "sizeof",
+        "strlen",
+        "转义字符",
+        "计算推演"
+      ],
+      "question": "已知字符数组定义如下，计算 `sizeof(s) + strlen(s)` 的结果是多少？（直接填数字）\n```c\nchar s[] = \"A\\0BC\\x41\";\n```",
+      "options": [],
+      "answer": [
+        "7"
+      ],
+      "explanation": "逐字节拆解 `char s[] = \"A\\0BC\\x41\";` 的内存内容：\n1. `'A'`（1B）\n2. `'\\0'`（八进制/空字符转义，1B）\n3. `'B'`（1B）\n4. `'C'`（1B）\n5. `'\\x41'`（十六进制转义表示字符 `'A'`，仅占 1B，不是 4B！）\n6. 字符串字面量自动追加的结束符 `'\\0'`（1B）\n\n`sizeof(s)` 在编译期统计整个数组的物理字节数，等于 **6**；`strlen(s)` 在运行期从首地址往后扫，遇到第一个 `'\\0'`（索引 1 处）立刻停止且不计入 `'\\0'`，等于 **1**。两者相加 `6 + 1 = 7`。"
+    },
+    {
+      "id": "v2-c-str-3",
+      "category": "C语言核心",
+      "type": "single",
       "difficulty": 3,
       "tags": [
-        "自旋锁",
-        "信号量"
+        "strlen",
+        "字符串结束符",
+        "UART",
+        "ESP32",
+        "越界"
       ],
-      "question": "关于自旋锁和信号量，下列说法正确的有？",
+      "question": "在天气时钟项目里，UART+DMA 接收 ESP32 返回的 HTTP/JSON 响应到 `uint8_t rx_buf[512]`，收到 120 字节后直接调用 `strstr((char *)rx_buf, \"temp\")`，没有提前把 `rx_buf[120]` 置为 `'\\0'`。这会埋下什么隐蔽故障？",
       "options": [
         {
           "key": "A",
-          "text": "自旋锁持有者不能睡眠，否则没人能释放锁导致死锁"
+          "text": "因为 `rx_buf` 是 `uint8_t` 而不是 `char`，强转后 `strstr` 会按 2 字节步长跳过一半字符"
         },
         {
           "key": "B",
-          "text": "信号量获取失败会挂起睡眠，CPU 可执行别的任务"
+          "text": "`strstr` 会自动按 `sizeof(rx_buf)` 停在 512 字节处，只是多扫了 392 字节略微耗点 CPU"
         },
         {
           "key": "C",
-          "text": "中断上下文不能睡眠，只能用自旋锁且要先关本地中断"
+          "text": "`strstr` 可能跨过第 120 字节继续匹配到上次残留的旧报文，甚至冲出 `rx_buf` 越界访问触发异常"
         },
         {
           "key": "D",
-          "text": "自旋锁获取失败就忙循环，不睡眠，临界区必须极短"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C",
-        "D"
-      ],
-      "explanation": "选择依据：临界区短、不能睡眠（中断/原子上下文）→ spin_lock_irqsave；临界区长、允许调度 → mutex/信号量。\n\n多核下自旋锁真正忙等，单核非抢占内核里自旋锁实际只做关抢占，理解这点能答出深度。"
-    },
-    {
-      "id": "os-026",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "静态库",
-        "动态库"
-      ],
-      "question": "关于静态库（.a/.lib）的特点，正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "运行时多个进程共享一份"
-        },
-        {
-          "key": "B",
-          "text": "Linux 下后缀 .so"
-        },
-        {
-          "key": "C",
-          "text": "链接时把代码直接拷进可执行文件，体积大但独立、加载快"
-        },
-        {
-          "key": "D",
-          "text": "升级库后程序自动更新"
+          "text": "DMA 硬件在串口空闲中断触发时会自动在接收末尾追加 `'\\0'`，不手动补零也不会有问题"
         }
       ],
       "answer": "C",
-      "explanation": "动态库（.so）运行时加载、多进程共享、升级方便，但有加载开销和版本兼容问题。\n\n嵌入式固件常用静态链接，部署就是单个文件，不依赖目标板上有没有库。"
+      "explanation": "DMA 硬件搬的是纯粹的原始二进制字节流，压根不知道什么叫 C 字符串结束符 `'\\0'`！如果你上一次收到的 300 字节天气 JSON 还在 `rx_buf[120..299]` 里残留着，这一次只收了 120 字节（比如一条出错的短响应）却没在末尾补 `rx_buf[rx_len] = '\\0'`（同时确保缓冲多留 1 字节容积 `rx_len < sizeof(rx_buf)`），`strstr`/`strlen` 就会一路穿透到旧残留里，居然把**上次的过期温度**当成本次响应解析出来；如果整块 `rx_buf` 恰好没有 0，还会直接冲出数组边界扫进相邻全局变量甚至非法内存！工程上解析串口帧要么先在 `rx_len` 处补 `'\\0'`，要么使用带长度上限的 `memmem` / 显式长度状态机解析。\n\nB 错在 `strstr` 根本不知道数组长度；A 错在 `uint8_t` 与 `char` 都是 1 字节；D 错在 DMA 绝不会擅自替你多写一个 `'\\0'`。"
     },
     {
-      "id": "os-027",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "硬链接",
-        "软链接"
-      ],
-      "question": "关于硬链接，正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "与原文件共享同一个 inode，不能跨文件系统，一般不能链接目录"
-        },
-        {
-          "key": "B",
-          "text": "是一个独立的新文件副本"
-        },
-        {
-          "key": "C",
-          "text": "原文件删除后立刻变成死链"
-        },
-        {
-          "key": "D",
-          "text": "保存的是目标路径字符串，可跨文件系统"
-        }
-      ],
-      "answer": "A",
-      "explanation": "硬链接是同一 inode 的多个名字，删一个名字不影响其他；软链接（符号链接）存路径，原文件删除后成死链。\n\n目录默认禁止硬链接是为了防止文件系统出现环；ln 创建硬链接，ln -s 创建软链接。"
-    },
-    {
-      "id": "os-028",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "顶半部",
-        "底半部"
-      ],
-      "question": "Linux 中断处理的顶半部（top half）负责什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "耗时的数据加工和协议解析"
-        },
-        {
-          "key": "B",
-          "text": "进程调度切换"
-        },
-        {
-          "key": "C",
-          "text": "用户态的界面刷新"
-        },
-        {
-          "key": "D",
-          "text": "最紧急的事：应答/屏蔽中断、读硬件数据，全程不能睡眠"
-        }
-      ],
-      "answer": "D",
-      "explanation": "顶半部首尾尽量短，把不紧急的工作推后给底半部：softirq、tasklet、workqueue（只有 workqueue 是进程上下文可睡眠）。\n\n设计目的：关中断时间越长，其他中断和系统响应越慢，所以要尽快恢复现场。"
-    },
-    {
-      "id": "os-029",
-      "category": "操作系统",
-      "type": "multiple",
-      "difficulty": 2,
-      "tags": [
-        "原子性",
-        "可见性",
-        "有序性"
-      ],
-      "question": "并发编程中必须处理的三个核心问题是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "可见性：一个线程的修改其他线程立刻能看到"
-        },
-        {
-          "key": "B",
-          "text": "原子性：操作不可被打断"
-        },
-        {
-          "key": "C",
-          "text": "可移植性"
-        },
-        {
-          "key": "D",
-          "text": "有序性：禁止编译器/CPU 乱序重排破坏逻辑"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "D"
-      ],
-      "explanation": "对应工具：锁/原子操作保证原子性，volatile/内存屏障保证可见性和有序性。\n\nC 的 volatile 只防编译器优化，不保证多核缓存可见，所以 Linux 内核用 smp_wmb/rmb 这类显式屏障，这是大厂高频深挖点。"
-    },
-    {
-      "id": "os-030",
-      "category": "操作系统",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "GDB"
-      ],
-      "question": "GDB 中设置条件断点（循环第 100 次才停）的正确写法是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "break 行号 if 条件，例如 break 20 if i==100"
-        },
-        {
-          "key": "B",
-          "text": "continue 条件"
-        },
-        {
-          "key": "C",
-          "text": "break 条件"
-        },
-        {
-          "key": "D",
-          "text": "watch 条件"
-        }
-      ],
-      "answer": "A",
-      "explanation": "调试多进程用 `set follow-fork-mode child/parent`；watch 是硬件监视点，变量被修改时停。\n\n前提是编译加 -g 带调试符号，否则只有汇编没有源码行号。"
-    },
-    {
-      "id": "net-002",
-      "category": "网络",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "socket",
-        "TCP"
-      ],
-      "question": "TCP 服务器端 socket 编程的标准函数顺序是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "bind → socket → accept"
-        },
-        {
-          "key": "B",
-          "text": "listen → bind → socket"
-        },
-        {
-          "key": "C",
-          "text": "socket → connect → listen"
-        },
-        {
-          "key": "D",
-          "text": "socket → bind → listen → accept"
-        }
-      ],
-      "answer": "D",
-      "explanation": "socket 建套接字，bind 绑定 IP 端口，listen 变被动监听并设连接队列，accept 取完成握手的连接。\n\n客户端是 socket → connect；listen 的 backlog 分半连接/全连接两个队列，是三次握手的内核实现。"
-    },
-    {
-      "id": "net-003",
-      "category": "网络",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "三次握手"
-      ],
-      "question": "TCP 建立连接为什么必须三次握手，两次行不行？",
-      "options": [
-        {
-          "key": "A",
-          "text": "三次握手是为了加密传输"
-        },
-        {
-          "key": "B",
-          "text": "两次握手速度更快，完全可以替代"
-        },
-        {
-          "key": "C",
-          "text": "三次握手只是历史习惯，没有实际作用"
-        },
-        {
-          "key": "D",
-          "text": "两次无法确认客户端的接收能力，且网络中滞留的旧 SYN 可能让服务端错误建立空连接"
-        }
-      ],
-      "answer": "D",
-      "explanation": "三次握手让双方都确认了「我能发、能收，对方也能发、能收」，并同步各自初始序列号。\n\n经典场景：客户端第一个 SYN 在网络里卡住，超时重发并完成连接后，旧 SYN 才到达。两次握手时服务端会直接建立连接干等；三次握手时客户端会拒绝这个无效连接。"
-    },
-    {
-      "id": "net-004",
-      "category": "网络",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "四次挥手"
-      ],
-      "question": "TCP 断开连接为什么需要四次挥手，而不是像握手一样合并？",
-      "options": [
-        {
-          "key": "A",
-          "text": "协议强制规定，与数据无关"
-        },
-        {
-          "key": "B",
-          "text": "服务端收到 FIN 时可能还有数据没发完，先回 ACK，等数据发完再发自己的 FIN"
-        },
-        {
-          "key": "C",
-          "text": "网络延迟导致必须四次"
-        },
-        {
-          "key": "D",
-          "text": "四次挥手用于加密"
-        }
-      ],
-      "answer": "B",
-      "explanation": "TCP 全双工，两个方向要分别关闭。收到 FIN 只代表对方不再发数据，自己却还能发，所以 ACK 和 FIN 是两个独立动作。\n\n如果服务端确实没数据要发，ACK 和 FIN 也可能合并，实际抓包有时看到三次。"
-    },
-    {
-      "id": "net-005",
-      "category": "网络",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "TIME_WAIT",
-        "2MSL"
-      ],
-      "question": "主动关闭方进入 TIME_WAIT 等待 2MSL，目的是什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "节省服务器内存"
-        },
-        {
-          "key": "B",
-          "text": "释放端口占用"
-        },
-        {
-          "key": "C",
-          "text": "保证最后一个 ACK 丢失时还能重发，并让旧连接的报文在网络中自然消亡"
-        },
-        {
-          "key": "D",
-          "text": "加快下次连接速度"
-        }
-      ],
-      "answer": "C",
-      "explanation": "MSL 是报文最大生存时间。等 2MSL：一来一回覆盖「ACK 丢失→服务端重发 FIN→本方再回 ACK」的完整周期；同时防止旧报文混入后续相同四元组的新连接。\n\n高并发服务器大量 TIME_WAIT 会占端口，可通过 SO_REUSEADDR、调整内核参数缓解。"
-    },
-    {
-      "id": "net-006",
-      "category": "网络",
-      "type": "multiple",
-      "difficulty": 2,
-      "tags": [
-        "TCP",
-        "UDP"
-      ],
-      "question": "关于 TCP 和 UDP 的区别，下列说法正确的有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "TCP 面向连接、可靠；UDP 无连接、尽最大努力交付"
-        },
-        {
-          "key": "B",
-          "text": "UDP 支持一对一、一对多、多对多，TCP 只能一对一"
-        },
-        {
-          "key": "C",
-          "text": "TCP 有流量控制和拥塞控制，UDP 没有"
-        },
-        {
-          "key": "D",
-          "text": "TCP 头部至少 20 字节，UDP 头部固定 8 字节"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C",
-        "D"
-      ],
-      "explanation": "四项都是标准对比。TCP 面向字节流，UDP 面向报文，保留应用消息边界。\n\n嵌入式里 Modbus TCP 走 TCP，CoAP/DHCP/服务发现常走 UDP，选型看可靠性和实时性的权衡。"
-    },
-    {
-      "id": "net-007",
-      "category": "网络",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "粘包"
-      ],
-      "question": "TCP 出现粘包/拆包的根本原因是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "网卡硬件故障"
-        },
-        {
-          "key": "B",
-          "text": "网络发生丢包"
-        },
-        {
-          "key": "C",
-          "text": "客户端代码错误"
-        },
-        {
-          "key": "D",
-          "text": "TCP 是字节流协议，没有消息边界，内核按缓冲区和 MSS 情况合并或拆分"
-        }
-      ],
-      "answer": "D",
-      "explanation": "应用层一次 send 的两条消息，TCP 可能合在一个段发出（粘），一条大消息也可能拆成多个段（拆），接收方 read 到的字节数没有任何消息语义。\n\nUDP 按报文边界交付，不存在这个问题。"
-    },
-    {
-      "id": "net-008",
-      "category": "网络",
-      "type": "multiple",
-      "difficulty": 3,
-      "tags": [
-        "粘包",
-        "TLV"
-      ],
-      "question": "工程上解决 TCP 粘包/拆包的常用方案有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "单纯加大接收缓冲区"
-        },
-        {
-          "key": "B",
-          "text": "固定消息长度，不足补齐"
-        },
-        {
-          "key": "C",
-          "text": "消息头带长度字段，即 TLV/长度+内容"
-        },
-        {
-          "key": "D",
-          "text": "用特殊分隔符标记边界（注意转义）"
-        }
-      ],
-      "answer": [
-        "B",
-        "C",
-        "D"
-      ],
-      "explanation": "D 解决不了问题，缓冲区再大也无法区分消息边界。\n\n主流是长度字段方案：先读固定头部拿到 body 长度，再循环读满 body，配合状态机处理半包，这是写网络库/协议栈的基本功。"
-    },
-    {
-      "id": "net-009",
-      "category": "网络",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "UDP",
-        "应用场景"
-      ],
-      "question": "下列场景最适合使用 UDP 的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "实时音视频、DNS 查询、局域网广播，容忍少量丢包、追求低延迟"
-        },
-        {
-          "key": "B",
-          "text": "固件文件完整下载"
-        },
-        {
-          "key": "C",
-          "text": "邮件发送"
-        },
-        {
-          "key": "D",
-          "text": "网页 HTTPS 访问"
-        }
-      ],
-      "answer": "A",
-      "explanation": "UDP 无握手、无重传，延迟可控。需要可靠性时可在应用层补序列号、ACK、重传（如 QUIC、自定义协议）。"
-    },
-    {
-      "id": "net-010",
-      "category": "网络",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "慢启动",
-        "拥塞控制"
-      ],
-      "question": "TCP 慢启动阶段，拥塞窗口的增长规律是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "固定不变"
-        },
-        {
-          "key": "B",
-          "text": "从很小开始，每个 RTT 指数翻倍，达到慢启动阈值后改为线性增长"
-        },
-        {
-          "key": "C",
-          "text": "随机增长"
-        },
-        {
-          "key": "D",
-          "text": "始终线性增长"
-        }
-      ],
-      "answer": "B",
-      "explanation": "慢启动其实一点不慢，是指数探测网络容量；丢包时认为拥塞，阈值减半、窗口重新从小开始。\n\n拥塞控制四算法：慢启动、拥塞避免、快速重传、快速恢复，面试常要求完整讲一遍。"
-    },
-    {
-      "id": "net-011",
-      "category": "网络",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "字节序",
-        "htons"
-      ],
-      "question": "函数 htons 的作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "host to network short，把 16 位主机字节序转成网络字节序（大端）"
-        },
-        {
-          "key": "B",
-          "text": "network to host short"
-        },
-        {
-          "key": "C",
-          "text": "转换 32 位整数"
-        },
-        {
-          "key": "D",
-          "text": "把大端转小端"
-        }
-      ],
-      "answer": "A",
-      "explanation": "命名规律：h=host，n=network，s=short(16)，l=long(32)。端口用 htons，IP 地址用 htonl。\n\n网络字节序统一规定为大端，不同架构主机互通必须先转换，否则端口/地址解析错误。"
-    },
-    {
-      "id": "net-012",
-      "category": "网络",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "IPv4",
-        "IPv6"
-      ],
-      "question": "IPv4 和 IPv6 的地址位数分别是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "32 位，64 位"
-        },
-        {
-          "key": "B",
-          "text": "64 位，128 位"
-        },
-        {
-          "key": "C",
-          "text": "32 位，128 位"
-        },
-        {
-          "key": "D",
-          "text": "48 位，96 位"
-        }
-      ],
-      "answer": "C",
-      "explanation": "IPv4 约 43 亿地址已枯竭，IPv6 地址空间大到可以给每个设备分配公网地址，还内置 IPSec、简化包头。\n\nIPv4 用点分十进制，IPv6 用冒号分十六进制。"
-    },
-    {
-      "id": "net-013",
-      "category": "网络",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "私有地址"
-      ],
-      "question": "下列属于私有 IP 地址（内网保留地址）的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "8.8.8.8"
-        },
-        {
-          "key": "B",
-          "text": "202.108.22.5"
-        },
-        {
-          "key": "C",
-          "text": "192.168.1.100"
-        },
-        {
-          "key": "D",
-          "text": "1.1.1.1"
-        }
-      ],
-      "answer": "C",
-      "explanation": "三段私有地址：10.0.0.0/8、172.16.0.0/12、192.168.0.0/16，靠 NAT 复用公网地址。\n\n私有地址不能在公网路由，家里设备基本都在这几个网段。"
-    },
-    {
-      "id": "str-001",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "strlen"
-      ],
-      "question": "strlen 统计字符串长度时，遇到什么停止？",
-      "options": [
-        {
-          "key": "A",
-          "text": "数组声明的长度"
-        },
-        {
-          "key": "B",
-          "text": "第一个 '\\0'"
-        },
-        {
-          "key": "C",
-          "text": "空格"
-        },
-        {
-          "key": "D",
-          "text": "换行符"
-        }
-      ],
-      "answer": "B",
-      "explanation": "C 字符串靠 '\\0' 结尾，没有内置长度。如果字符串没正确终止，strlen 会越界一直找下去，结果不可预测。"
-    },
-    {
-      "id": "str-002",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "strcmp"
-      ],
-      "question": "strcmp(s1, s2) 在两个字符串相等时返回？",
-      "options": [
-        {
-          "key": "A",
-          "text": "-1"
-        },
-        {
-          "key": "B",
-          "text": "1"
-        },
-        {
-          "key": "C",
-          "text": "正数"
-        },
-        {
-          "key": "D",
-          "text": "0"
-        }
-      ],
-      "answer": "D",
-      "explanation": "返回第一处不同字符的 ASCII 差值：s1 小返回负数，大返回正数，完全相等返回 0。\n\n判断字符串相等必须用 `strcmp(a,b)==0`，直接写 `a==b` 比较的是两个指针地址，几乎永远不相等，这是高频笔误。"
-    },
-    {
-      "id": "str-003",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "memset",
-        "陷阱"
-      ],
-      "question": "执行 `int x; memset(&x, 1, sizeof(x));` 后 x 的值是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "0x01010101（每个字节都被写成 0x01）"
-        },
-        {
-          "key": "B",
-          "text": "0x10101010"
-        },
-        {
-          "key": "C",
-          "text": "1"
-        },
-        {
-          "key": "D",
-          "text": "0"
-        }
-      ],
-      "answer": "A",
-      "explanation": "memset 是**逐字节**填充，把目标范围每个字节都写成同一个值。想把 int 清零写 0 没问题（每字节 0x00），写 1 就会得到 0x01010101。\n\n所以非字符类型用 memset 赋非零值基本都是错的，要按类型直接赋值。"
-    },
-    {
-      "id": "str-004",
-      "category": "C语言",
+      "id": "v2-c-cpy-1",
+      "category": "C语言核心",
       "type": "single",
       "difficulty": 2,
       "tags": [
         "memcpy",
-        "memmove"
+        "memmove",
+        "内存重叠"
       ],
-      "question": "源和目标内存区域发生重叠时，应该用哪个函数？",
+      "question": "关于标准库函数 `memcpy` 与 `memmove` 的底层实现差异与使用边界，下列描述正确的是？",
       "options": [
         {
           "key": "A",
-          "text": "memset"
+          "text": "`memcpy` 按字节拷贝遇到 `'\\0'` 立即停止，`memmove` 则按指定长度完整拷贝二进制数据"
         },
         {
           "key": "B",
-          "text": "memmove，它内部判断方向保证重叠安全"
+          "text": "源和目标内存重叠时 `memcpy` 属未定义行为；`memmove` 会检测重叠方向，必要时从高地址向低地址倒序拷贝"
         },
         {
           "key": "C",
-          "text": "memcpy，它自动处理重叠"
+          "text": "只要目标地址 `dst < src`（向前搬移），`memcpy` 在 C 标准中就被明文保证绝对安全"
         },
         {
           "key": "D",
-          "text": "strcpy"
+          "text": "`memmove` 移动完数据后会把源内存区域清零，而 `memcpy` 会保留源内存中的原始数据"
         }
       ],
       "answer": "B",
-      "explanation": "memcpy 只保证不重叠场景的快速复制，重叠时结果未定义；memmove 可以理解为「安全版 memcpy」，必要时先拷到临时区再搬，代价是略慢。\n\n环形缓冲区前移、数组内部插入元素这类操作要想到 memmove。"
+      "explanation": "当 `src` 和 `dst` 有重叠且 `dst > src`（往高地址挪动）时，如果傻傻地从低地址往高地址逐字节拷贝，前面刚写入 `dst` 的字节就会把后面还没来得及读的 `src` 数据给覆盖毁掉！`memmove` 内部多做一步判断：一旦发现 `dst > src && dst < src + n`，就改为从尾部高地址向低地址倒序拷贝，因此无论怎么重叠都 100% 安全；而 `memcpy` 协议中声明指针带 `restrict` 语义，允许编译器/库函数做大胆的向量化或倒序优化，因此**只要内存存在重叠，无论 `dst < src` 还是 `dst > src`，调用 `memcpy` 在标准 D 中一律属未定义行为**！\n\nA 把 `memcpy` 和 `strcpy` 混了；D 是经典的望文生义坑（`memmove` 名字叫 move，其实并不清空源区）；C 是资深开发者也容易中招的细节——现代优化库里的 `memcpy` 可能从尾向头拷贝，即使 `dst < src` 重叠也照样可能翻车！"
     },
     {
-      "id": "hw-001",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "UART",
-        "帧格式"
-      ],
-      "question": "UART 一帧中 8 个数据位的发送顺序是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "从最低位 LSB 开始"
-        },
-        {
-          "key": "B",
-          "text": "从最高位 MSB 开始"
-        },
-        {
-          "key": "C",
-          "text": "随机顺序"
-        },
-        {
-          "key": "D",
-          "text": "先发校验位"
-        }
-      ],
-      "answer": "A",
-      "explanation": "UART 低位先行，和 IIC/SPI 一致（多数串行协议 LSB first，SPI 可配置）。\n\n完整帧：空闲高 → 起始位（拉低）→ 8 数据位（LSB 起）→ 可选校验 → 停止位（拉高）。"
-    },
-    {
-      "id": "hw-002",
-      "category": "单片机",
+      "id": "v2-c-cpy-2",
+      "category": "C语言核心",
       "type": "single",
       "difficulty": 2,
       "tags": [
-        "波特率"
+        "strncpy",
+        "strcpy",
+        "字符串截断",
+        "安全漏洞"
       ],
-      "question": "串口波特率 115200 的准确含义是？",
+      "question": "运行下面代码段后，关于 `dst` 数组的内存内容与 `printf` 行为，判断正确的是？\n```c\nchar dst[4] = \"XYZ\";\nstrncpy(dst, \"ABCD\", sizeof(dst));\nprintf(\"%s\", dst);\n```",
       "options": [
         {
           "key": "A",
-          "text": "每秒传输 115200 个二进制位"
+          "text": "`strncpy` 检测到空间不够存 `'\\0'`，直接放弃拷贝并保留原值 `XYZ`"
         },
         {
           "key": "B",
-          "text": "主频 115200Hz"
+          "text": "`dst` 填满 `ABCD` 且不补 `'\\0'`，后续 `printf` 越界读属未定义行为"
         },
         {
           "key": "C",
-          "text": "每秒 115200 帧"
+          "text": "源串比 `n` 短时 `strncpy` 遇 `'\\0'` 即停，不会清零 `dst` 后面旧字节"
         },
         {
           "key": "D",
-          "text": "每秒传输 115200 个字节"
-        }
-      ],
-      "answer": "A",
-      "explanation": "波特率单位是 bit/s。算实际字节吞吐要除以一帧总位数，比如 8N1 一帧 10 位，115200 下约 11520 字节/秒。\n\n收发双方波特率必须一致，误差过大会在长帧上累计错位，这是异步通信的命门。"
-    },
-    {
-      "id": "hw-003",
-      "category": "单片机",
-      "type": "multiple",
-      "difficulty": 2,
-      "tags": [
-        "RS485",
-        "RS232"
-      ],
-      "question": "RS485 相比 RS232 的优势有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "总线上可挂多个收发器，支持多设备"
-        },
-        {
-          "key": "B",
-          "text": "传输距离可达上千米"
-        },
-        {
-          "key": "C",
-          "text": "差分信号传输，抗共模干扰能力强"
-        },
-        {
-          "key": "D",
-          "text": "严格一对一，不能扩展"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C"
-      ],
-      "explanation": "RS232 单端电平、一对一、约 15m；RS485 用 A/B 两线压差表示 0/1，工业现场长线缆首选。\n\n注意 RS485 是半双工，收发切换有方向控制，软件上要处理好发送完再切接收的时序。"
-    },
-    {
-      "id": "hw-004",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "IIC",
-        "总线"
-      ],
-      "question": "IIC 总线由哪两根线构成？",
-      "options": [
-        {
-          "key": "A",
-          "text": "MOSI 和 MISO"
-        },
-        {
-          "key": "B",
-          "text": "SDA 数据线和 SCL 时钟线"
-        },
-        {
-          "key": "C",
-          "text": "SCLK 和 CS"
-        },
-        {
-          "key": "D",
-          "text": "TX 和 RX"
+          "text": "`strncpy` 会自动留出最后 1 字节写 `'\\0'`，因此安全打印 `ABC`"
         }
       ],
       "answer": "B",
-      "explanation": "两线都要上拉电阻，空闲为高，器件靠开漏输出拉低，天然支持线与和多主机仲裁。\n\n7 位地址空间最多约 112 个可用设备，典型用于传感器、EEPROM、RTC 等低速芯片。"
+      "explanation": "`strncpy` 是 C 标准库里最臭名昭著的“伪安全函数”：只要源字符串前 `n` 个字符里没有 `'\\0'`（这里 `\"ABCD\"` 长度正好为 4 等于 `n`），`strncpy` 塞满 4 字节就拍屁股走人，**绝不会帮你补末尾的 `'\\0'`**！结果 `dst` 不是合法 C 字符串，`printf(\"%s\", dst)` 会冲出数组边界一路狂读。规范用法要么手动收尾 `strncpy(dst, src, sizeof(dst) - 1); dst[sizeof(dst) - 1] = '\\0';`，要么直接改用 `snprintf(dst, sizeof(dst), \"%s\", src)`（保证任何情况下末尾必带 `'\\0'`）。\n\nD 是绝大多数人对 `strncpy` 的错误幻想；A 纯属臆造；C 也刚好说反——源串比 `n` 短时，`strncpy` 会把剩余一直到第 `n` 字节**全部用 `'\\0'` 填满**（如果 `dst` 是 4KB 缓冲区而源串只有 5 字节，会白白浪费时间清零 4091 字节）。"
     },
     {
-      "id": "hw-005",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "IIC",
-        "起始信号"
-      ],
-      "question": "IIC 的起始信号条件是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "两根线同时拉低"
-        },
-        {
-          "key": "B",
-          "text": "SCL 为高电平时，SDA 由高电平向低电平跳变"
-        },
-        {
-          "key": "C",
-          "text": "SCL 为低时 SDA 跳变"
-        },
-        {
-          "key": "D",
-          "text": "SDA 由低变高"
-        }
-      ],
-      "answer": "B",
-      "explanation": "停止信号正好相反：SCL 高时 SDA 由低变高。数据位则在 SCL 低电平期间变化、高电平期间保持稳定供读取，靠这个区分数据和控制信号。"
-    },
-    {
-      "id": "hw-006",
-      "category": "单片机",
+      "id": "v2-c-cpy-3",
+      "category": "C语言核心",
       "type": "single",
       "difficulty": 3,
       "tags": [
-        "IIC",
-        "ACK"
+        "memmove",
+        "memcpy",
+        "协议帧解析",
+        "Bootloader"
       ],
-      "question": "IIC 每发送 8 位数据后第 9 个时钟的应答（ACK）如何产生？",
+      "question": "在 Bootloader 串口接收线性缓冲区 `uint8_t rx[256]` 中，当前累计收了 `len = 100` 字节，已解析并消费掉前面完整的一帧 `frame_len = 32` 字节，现在要把剩下的 `68` 字节（`rx[32..99]`）挪回缓冲头部 `rx[0..67]`。下列写法最安全规范的是？",
       "options": [
         {
           "key": "A",
-          "text": "不需要应答"
+          "text": "`strncpy((char *)rx, (char *)(rx + 32), 68);`"
         },
         {
           "key": "B",
-          "text": "发送方主动拉高 SDA"
+          "text": "`strcpy((char *)rx, (char *)(rx + 32));`"
         },
         {
           "key": "C",
-          "text": "接收方把 SDA 拉低表示应答，保持高电平表示 NACK"
+          "text": "`memcpy(rx, rx + 32, 68);`"
         },
         {
           "key": "D",
-          "text": "SCL 上产生负脉冲"
-        }
-      ],
-      "answer": "C",
-      "explanation": "NACK 常出现在主机读数据的最后一个字节，告诉从机「我读完了」，随后发停止信号。\n\n调试 IIC 通信第一步就是看地址字节后有没有 ACK，没有通常是地址错、接线或上拉问题。"
-    },
-    {
-      "id": "hw-007",
-      "category": "单片机",
-      "type": "multiple",
-      "difficulty": 1,
-      "tags": [
-        "SPI",
-        "四线"
-      ],
-      "question": "标准 SPI 至少包含哪四根线？",
-      "options": [
-        {
-          "key": "A",
-          "text": "SCLK 串行时钟"
-        },
-        {
-          "key": "B",
-          "text": "MISO 主入从出"
-        },
-        {
-          "key": "C",
-          "text": "MOSI 主出从入"
-        },
-        {
-          "key": "D",
-          "text": "CS/SS 片选"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C",
-        "D"
-      ],
-      "explanation": "MOSI 和 MISO 同时存在，时钟沿一发一收，所以是全双工。每个从设备独占一条 CS，主机用拉低 CS 选中它。"
-    },
-    {
-      "id": "hw-008",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "SPI",
-        "CPOL",
-        "CPHA"
-      ],
-      "question": "SPI 四种工作模式中，模式 0 的配置是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "CPOL=0，CPHA=0，空闲低电平、第一个边沿采样"
-        },
-        {
-          "key": "B",
-          "text": "CPOL=0，CPHA=1"
-        },
-        {
-          "key": "C",
-          "text": "CPOL=1，CPHA=1"
-        },
-        {
-          "key": "D",
-          "text": "CPOL=1，CPHA=0"
-        }
-      ],
-      "answer": "A",
-      "explanation": "CPOL 决定空闲电平（0 低 1 高），CPHA 决定第几个边沿采样（0 第一个，1 第二个）。\n\n主机和从机必须配置成同一模式，否则采样错位；具体模式以器件手册为准，模式 0 和模式 3 最常见。"
-    },
-    {
-      "id": "hw-009",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "SPI",
-        "片选"
-      ],
-      "question": "SPI 主机通过什么方式选中某个从设备？",
-      "options": [
-        {
-          "key": "A",
-          "text": "把对应从设备的 CS 片选线拉低"
-        },
-        {
-          "key": "B",
-          "text": "广播时钟信号"
-        },
-        {
-          "key": "C",
-          "text": "修改 MISO 电平"
-        },
-        {
-          "key": "D",
-          "text": "发送一个地址字节让从机比对"
-        }
-      ],
-      "answer": "A",
-      "explanation": "IIC 靠地址字节寻址，SPI 靠硬件片选，这是两者最直观的区别。\n\nSPI 没有应答机制，主机无法直接确认从机是否在线，需要靠协议层校验或读回验证。"
-    },
-    {
-      "id": "hw-010",
-      "category": "单片机",
-      "type": "multiple",
-      "difficulty": 3,
-      "tags": [
-        "IIC",
-        "SPI",
-        "对比"
-      ],
-      "question": "关于 IIC 和 SPI 的对比，下列说法正确的有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "IIC 有应答机制，SPI 没有"
-        },
-        {
-          "key": "B",
-          "text": "SPI 时钟和速率通常更高"
-        },
-        {
-          "key": "C",
-          "text": "IIC 只占两根引脚，节省 IO"
-        },
-        {
-          "key": "D",
-          "text": "IIC 半双工，SPI 全双工"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C",
-        "D"
-      ],
-      "explanation": "选型口诀：引脚紧张、设备多、低速 → IIC；追求吞吐、全双工、控制简单 → SPI。\n\nSPI 每多一个从设备多一条 CS，设备很多时 IO 反而不省，可用译码器扩展。"
-    },
-    {
-      "id": "hw-011",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "CAN",
-        "错误"
-      ],
-      "question": "下列哪一项**不属于** CAN 总线定义的错误类型？",
-      "options": [
-        {
-          "key": "A",
-          "text": "应答 ACK 错误"
-        },
-        {
-          "key": "B",
-          "text": "位错误"
-        },
-        {
-          "key": "C",
-          "text": "CRC 错误"
-        },
-        {
-          "key": "D",
-          "text": "奇偶校验错误"
+          "text": "`memmove(rx, rx + 32, 68);`"
         }
       ],
       "answer": "D",
-      "explanation": "CAN 五类错误：位错误、填充错误、CRC 错误、格式错误、应答错误，没有奇偶校验，完整性靠更强的 CRC。\n\nCAN 节点出错后按错误计数器主动进入错误主动、错误被动、总线关闭三种状态，具备自保护能力，这是车载总线可靠性的核心设计。"
+      "explanation": "源区域是 `[32, 99]`，目标区域是 `[0, 67]`，两段内存存在 `[32, 67]` 共 36 字节的重叠！如前所述，任何重叠拷贝调用 `memcpy`（C）都是标准未定义行为，即便在某些旧版逐字节库里碰巧能过，换到带 ARM 32/64 位突发优化的库就可能把固件包字节拷花、导致 CRC 校验莫名失败。必须用 `memmove(rx, rx + 32, 68)`（或者更进一步，直接改用**环形缓冲区 RingBuffer** 只移动读指针，彻底做到 0 拷贝！）。\n\nB 和 A 更离谱：固件升级包是任意二进制字节流，里面遍地都是 `0x00`，`strcpy`/`strncpy` 遇到第一个 `0x00` 字节就提前截断了！"
     },
     {
-      "id": "hw-012",
-      "category": "单片机",
+      "id": "v2-c-ext-1",
+      "category": "C语言核心",
       "type": "single",
       "difficulty": 2,
       "tags": [
-        "SRAM",
-        "DRAM"
+        "编译链接四阶段",
+        "extern",
+        "volatile",
+        "define"
       ],
-      "question": "关于 SRAM 和 DRAM，下列说法正确的是？",
+      "question": "把 C 源码构建为 STM32 可烧录固件经历“预处理 → 编译 → 汇编 → 链接”四个阶段。`#define`、`volatile`、`extern` 这三个关键字/指令各自最核心的作用阶段依次是？",
       "options": [
         {
           "key": "A",
-          "text": "DRAM 不需要刷新，靠电容永久保存"
+          "text": "预处理、汇编、编译"
         },
         {
           "key": "B",
-          "text": "两者都需要时钟同步刷新"
+          "text": "编译、预处理、链接"
         },
         {
           "key": "C",
-          "text": "SRAM 容量大、价格便宜，做主存"
+          "text": "预处理、编译、链接"
         },
         {
           "key": "D",
-          "text": "SRAM 不需刷新、速度快、成本高，常用于片内 RAM 和 Cache"
-        }
-      ],
-      "answer": "D",
-      "explanation": "DRAM 靠电容存电荷，必须周期性刷新否则数据丢失，密度高、便宜，DDR 就是 DRAM；SRAM 用锁存器，无需刷新、延迟低，MCU 片内 RAM 基本都是 SRAM。"
-    },
-    {
-      "id": "hw-013",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "RAM",
-        "ROM"
-      ],
-      "question": "下列存储器中，断电后数据会丢失的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "EEPROM"
-        },
-        {
-          "key": "B",
-          "text": "RAM"
-        },
-        {
-          "key": "C",
-          "text": "Flash"
-        },
-        {
-          "key": "D",
-          "text": "ROM"
-        }
-      ],
-      "answer": "B",
-      "explanation": "RAM 是易失性存储器；ROM、Flash、EEPROM 都能长期掉电保存。固件、常量、参数分别放 Flash/EEPROM，运行变量放 RAM。"
-    },
-    {
-      "id": "hw-014",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "NOR",
-        "NAND"
-      ],
-      "question": "NOR Flash 相比 NAND Flash 的典型特点是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "完全不能擦写"
-        },
-        {
-          "key": "B",
-          "text": "不需要擦除就能按字节改写"
-        },
-        {
-          "key": "C",
-          "text": "容量大、便宜，CPU 可直接在上面运行代码"
-        },
-        {
-          "key": "D",
-          "text": "支持 XIP 片上直接取指，随机读快，容量小、单位成本高"
-        }
-      ],
-      "answer": "D",
-      "explanation": "NOR 地址线独立，可像内存一样随机读，适合存启动代码；NAND 按页读写、按块擦除，容量大成本低，适合存数据和文件系统，需要先加载到 RAM 再执行。\n\n两者写之前都要先擦除，擦除最小单位是块（扇区）。"
-    },
-    {
-      "id": "hw-015",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "存储体系"
-      ],
-      "question": "通用计算机三级存储体系按访问速度从快到慢是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "Cache > 寄存器 > 外存"
-        },
-        {
-          "key": "B",
-          "text": "硬盘 > RAM > Cache"
-        },
-        {
-          "key": "C",
-          "text": "寄存器 > Cache > 主存 > 外存"
-        },
-        {
-          "key": "D",
-          "text": "主存 > 寄存器 > Cache"
+          "text": "预处理、链接、编译"
         }
       ],
       "answer": "C",
-      "explanation": "越快的越贵、容量越小，靠分层在速度和成本间平衡。Cache 命中率通常 80–90%，所以大部分访问在高速层就完成。"
+      "explanation": "这是《嵌入式八股文》里的原题级高频考点，理顺四阶段就不会被问倒：\n1. **`#define`（预处理阶段）**：预处理器展开所有宏定义、条件编译和 `#include`，生成 `.i` 文件；编译器根本看不到宏名；\n2. **`volatile`（编译阶段）**：编译器把 C 代码翻译成汇编（`.s`）并做优化时，根据 `volatile` 抑制寄存器缓存和访存合并，老实生成 `LDR/STR` 指令；\n3. **`extern`（链接阶段）**：声明符号定义在其他目标文件（`.o`）中，编译阶段先留个未解析重定位表项，最终由**链接器**把所有 `.o` 和库拼在一起时填上真实内存地址（找不到就报 `undefined reference`）。"
     },
     {
-      "id": "hw-016",
-      "category": "单片机",
+      "id": "v2-c-ext-2",
+      "category": "C语言核心",
       "type": "single",
       "difficulty": 2,
       "tags": [
-        "RISC",
-        "CISC"
+        "头文件保护",
+        "extern",
+        "多文件链接",
+        "重定义"
       ],
-      "question": "关于 RISC 精简指令集，下列说法正确的是？",
+      "question": "在公共头文件 `app_cfg.h` 中已经正确写了 `#ifndef APP_CFG_H` / `#define APP_CFG_H` / `#endif`，并在里面写了一句 `int g_mode = 0;`。随后 `ui.c` 和 `sensor.c` 都包含了 `app_cfg.h`，构建时链接阶段依然报错 `multiple definition of 'g_mode'`。原因是？",
       "options": [
         {
           "key": "A",
-          "text": "指令定长、数量少、寄存器多、适合流水线，ARM 属于 RISC"
+          "text": "`#ifndef` 宏名不能包含下划线，导致头文件保护开关完全没有生效"
         },
         {
           "key": "B",
-          "text": "x86 是典型 RISC"
+          "text": "头文件保护仅阻止单个 `.c` 编译单元内重复包含，每个 `.c` 独立编译时宏都未定义，仍各自生成一份强符号定义"
         },
         {
           "key": "C",
-          "text": "RISC 不支持流水线"
+          "text": "给 `g_mode` 赋初值 `0` 触发了编译器报错，删掉 `= 0` 写成 `int g_mode;` 就绝不会报链接冲突"
         },
         {
           "key": "D",
-          "text": "指令不等长、数量庞大复杂"
-        }
-      ],
-      "answer": "A",
-      "explanation": "CISC（如 x86）指令复杂不等长；RISC 指令简单规整，编译器和硬件更容易做超标量流水线。ARM、RISC-V 都是 RISC 阵营。"
-    },
-    {
-      "id": "hw-017",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "流水线",
-        "数据冒险"
-      ],
-      "question": "流水线中，下一条指令的操作数依赖上一条尚未写回的结果，属于哪种冒险？",
-      "options": [
-        {
-          "key": "A",
-          "text": "结构冒险，资源冲突"
-        },
-        {
-          "key": "B",
-          "text": "控制冒险，分支跳转引起"
-        },
-        {
-          "key": "C",
-          "text": "数据冒险，可用旁路转发（forwarding）或插入停顿解决"
-        },
-        {
-          "key": "D",
-          "text": "不是冒险，流水线自动处理"
-        }
-      ],
-      "answer": "C",
-      "explanation": "三类冒险：结构（同一资源争用）、数据（依赖）、控制（分支改变 PC）。\n\n控制冒险靠分支预测、延迟槽处理；理解流水线冒险能解释为什么编译器有时要调整指令顺序。"
-    },
-    {
-      "id": "hw-018",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "Cache",
-        "写回",
-        "写直达"
-      ],
-      "question": "Cache 的写回（write-back）策略是指？",
-      "options": [
-        {
-          "key": "A",
-          "text": "先只写 Cache 并置脏位，该块被替换时才一次性写回主存"
-        },
-        {
-          "key": "B",
-          "text": "每次写 Cache 的同时立刻写主存"
-        },
-        {
-          "key": "C",
-          "text": "永远不写主存"
-        },
-        {
-          "key": "D",
-          "text": "直接跳过 Cache 写主存"
-        }
-      ],
-      "answer": "A",
-      "explanation": "写直达（write-through）每次都写主存，一致性简单但慢；写回合并多次写、带宽利用好，但要维护脏位，一致性更复杂。"
-    },
-    {
-      "id": "hw-019",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "中断",
-        "异常"
-      ],
-      "question": "中断和异常最本质的区别是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "中断由外部硬件异步引起，异常由 CPU 执行指令本身同步引起"
-        },
-        {
-          "key": "B",
-          "text": "两者完全相同"
-        },
-        {
-          "key": "C",
-          "text": "中断不能被屏蔽"
-        },
-        {
-          "key": "D",
-          "text": "异常来自外部，中断来自内部"
-        }
-      ],
-      "answer": "A",
-      "explanation": "缺页、未定义指令、除零属于异常；GPIO、定时器、串口外设触发的是中断。两者都走异常向量表，但来源和返回处理不同。"
-    },
-    {
-      "id": "hw-020",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "DMA"
-      ],
-      "question": "DMA 在大批量数据传输中的核心价值是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "外设和内存间直接搬运，CPU 只做初始化配置，传输完再中断通知"
-        },
-        {
-          "key": "B",
-          "text": "CPU 全程参与每个字节搬运"
-        },
-        {
-          "key": "C",
-          "text": "提高数据的计算精度"
-        },
-        {
-          "key": "D",
-          "text": "替代 CPU 执行指令运算"
-        }
-      ],
-      "answer": "A",
-      "explanation": "DMA 解放 CPU，搬运期间 CPU 可以做别的运算，适合 ADC 采样、串口收发、内存大块拷贝。\n\n注意 DMA 要求地址和宽度对齐，且 Cache 开启时要处理 Cache 一致性（clean/invalidate），否则 CPU 和 DMA 看到的数据不一致。"
-    },
-    {
-      "id": "hw-021",
-      "category": "单片机",
-      "type": "multiple",
-      "difficulty": 3,
-      "tags": [
-        "中断上下文",
-        "禁忌"
-      ],
-      "question": "中断处理函数（硬中断上下文）中不应该做的事有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "调用可能引起睡眠的信号量、mutex"
-        },
-        {
-          "key": "B",
-          "text": "耗时的数据处理，应推给底半部"
-        },
-        {
-          "key": "C",
-          "text": "调用可能睡眠的 malloc/kmalloc（非原子标志）"
-        },
-        {
-          "key": "D",
-          "text": "睡眠或任何可能阻塞的操作"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C",
-        "D"
-      ],
-      "explanation": "中断没有进程上下文，无法被调度，一旦睡眠没人能唤醒它，直接死锁。\n\n正确做法：快进快出，只做清中断、读数据，耗时工作交给 tasklet/workqueue/softirq；必须分配内存用 GFP_ATOMIC。"
-    },
-    {
-      "id": "drv-001",
-      "category": "Linux驱动",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "kmalloc",
-        "vmalloc"
-      ],
-      "question": "关于 kmalloc 和 vmalloc 的区别，正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "DMA 缓冲区应该用 vmalloc"
-        },
-        {
-          "key": "B",
-          "text": "kmalloc 物理和虚拟地址都连续、大小受限、速度快，用于一般内核对象"
-        },
-        {
-          "key": "C",
-          "text": "vmalloc 保证物理地址连续，适合 DMA"
-        },
-        {
-          "key": "D",
-          "text": "kmalloc 可以申请任意大小且无上限"
+          "text": "只有用 `#pragma once` 才能防止多 `.c` 文件间的变量重复定义，`#ifndef` 仅对函数声明有效"
         }
       ],
       "answer": "B",
-      "explanation": "vmalloc 只保证虚拟连续、物理页可能零散，有建立页表的开销，适合大块不要求物理连续的内存。\n\nDMA 不经过 MMU，要求物理连续，要用 kmalloc（带 GFP_DMA）或 dma_alloc_coherent；普通内核小对象优先 kmalloc。"
+      "explanation": "每个 `.c` 文件都是由编译器**彼此独立地**从零开始预处理并编译成 `.o` 的！`ui.c` 编译时 `APP_CFG_H` 还没定义，于是展开头文件在 `ui.o` 里定义了全局强符号 `g_mode`；紧接着编译 `sensor.c` 是全新的预处理上下文，`APP_CFG_H` 照样没定义，于是又在 `sensor.o` 里定义了一遍 `g_mode`。最后链接器把 `ui.o` 和 `sensor.o` 合并，看到两个同名强符号直接报错！标准铁律：**头文件里只放 `extern int g_mode;` 声明（以及类型、`static inline`、宏），变量定义只放在唯一一个 `.c` 里**。\n\nA 纯属编造；D 错在 `#pragma once` 同样只管单个编译单元；C 是老 GCC 默认 `-fcommon` 留下的历史误解——从 GCC 10 起默认 `-fno-common`，头文件写 `int g_mode;` 照样报 `multiple definition`！"
     },
     {
-      "id": "drv-002",
-      "category": "Linux驱动",
+      "id": "v2-c-ext-3",
+      "category": "C语言核心",
       "type": "single",
-      "difficulty": 2,
+      "difficulty": 3,
       "tags": [
-        "devm",
-        "资源管理"
+        "extern",
+        "数组与指针",
+        "链接器",
+        "HardFault"
       ],
-      "question": "驱动中使用 devm_kzalloc 相比 kzalloc 的好处是？",
+      "question": "在 `a.c` 中定义了全局数组 `uint8_t g_buf[32] = {0x01, 0x02, 0x03, 0x04};`，但在 `b.c` 中有人手误声明成 `extern uint8_t *g_buf;` 并在函数里读取 `uint8_t x = g_buf[0];`。为什么编译和链接全部通过，但单片机一运行到这句就触发 HardFault？",
       "options": [
         {
           "key": "A",
-          "text": "分配的内存永远不需要释放且不占空间"
+          "text": "`g_buf` 在 `a.c` 中位于 `.data` 段，而 `extern` 指针默认只允许访问 `.rodata` 段地址"
         },
         {
           "key": "B",
-          "text": "可以分配超过物理内存的空间"
+          "text": "链接器只按符号名匹配地址不核对 C 类型，`b.c` 把数组前 4 字节数据 `0x04030201` 误当指针地址解引用"
         },
         {
           "key": "C",
-          "text": "内存与设备绑定，驱动 detach/卸载时内核自动释放，防止泄漏"
+          "text": "数组在跨文件 `extern` 引用时自动退化为指针，崩溃是因为 `g_buf` 没有加 `volatile` 修饰"
         },
         {
           "key": "D",
-          "text": "分配速度比 kzalloc 快很多"
-        }
-      ],
-      "answer": "C",
-      "explanation": "devm_ 系列是设备资源管理（managed resource），probe 失败或 remove 时统一回收，省掉错误处理路径上一堆 goto free 的样板代码。\n\n注意它跟随设备生命周期，不适合需要在设备之外长期存活的数据。"
-    },
-    {
-      "id": "drv-003",
-      "category": "Linux驱动",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "uboot",
-        "启动流程"
-      ],
-      "question": "U-Boot 第一阶段（汇编/板级初始化）主要完成的工作是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "运行应用程序"
-        },
-        {
-          "key": "B",
-          "text": "挂载根文件系统"
-        },
-        {
-          "key": "C",
-          "text": "启动用户图形界面"
-        },
-        {
-          "key": "D",
-          "text": "初始化时钟、关看门狗和中断、初始化 SDRAM、重定位自身"
-        }
-      ],
-      "answer": "D",
-      "explanation": "第一阶段用汇编写最底层硬件初始化，把自己搬到 SDRAM 重定位；第二阶段（C 代码）初始化外设、把内核镜像和设备树读到内存、传参后调用内核。\n\n完整启动链：iROM/Boot ROM → U-Boot → Linux 内核 + 设备树 → 挂载根文件系统 → 用户空间。"
-    },
-    {
-      "id": "bit-001",
-      "category": "C语言",
-      "type": "single",
-      "question": "某 32 位外设寄存器 `REG`，需要在不影响其他位的前提下，把第 3 位（bit3）置 1，正确写法是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "REG = (1 << 3);"
-        },
-        {
-          "key": "B",
-          "text": "REG |= (1 << 3);"
-        },
-        {
-          "key": "C",
-          "text": "REG &= (1 << 3);"
-        },
-        {
-          "key": "D",
-          "text": "REG ^= (1 << 3);"
+          "text": "`extern uint8_t *g_buf;` 会在 `b.c` 中额外创建一个空指针覆盖掉 `a.c` 的数组符号"
         }
       ],
       "answer": "B",
-      "explanation": "**先讲为什么不能直接赋值。** 寄存器每一位通常控制一个独立功能，直接 `REG = (1<<3)` 会把其余 31 位全部清 0，等于把别的配置一起关掉。\n\n**置位要用「读—改—写」。** `1 << 3` 得到一个只有 bit3 为 1 的掩码（二进制 `00001000`），再用按位或 `|=`：任何位 `或 1` 变 1、`或 0` 保持原值，于是 bit3 被置 1，其他位原样保留。\n\n- `&=` 是清 0 用的，`^=` 是翻转用的，都不满足「置 1」。\n- 这是操作硬件寄存器最基础的动作，HAL 库底层大量用这种写法。",
-      "difficulty": 1,
+      "explanation": "这是《C 专家编程》里最经典的跨文件杀手级真题，把“数组不是指针”和“C 链接器不检查类型”两个大考点揉成了一颗炸弹：C 语言不像 C++ 会做 Name Mangling（把类型编进符号名），链接器眼里 `a.o` 和 `b.o` 里只有一个光秃秃的符号名 `g_buf` 和它的地址（比如 `0x20000100`）。到了 `b.c` 运行 `g_buf[0]` 时，因为 `b.c` 以为 `0x20000100` 处存的是一个**指针变量**，CPU 先从 `0x20000100` 读出 4 字节内容（小端拼出来是 `0x04030201`），然后试图去访问 `0x04030201` 这个完全非法的保留地址读 1 字节，瞬间触发 BusFault/HardFault！防范办法：**绝对不要在 `.c` 里手写 `extern`**，统一在 `.h` 里写 `extern uint8_t g_buf[32];` 并让 `a.c` 和 `b.c` 同时包含它，让编译器帮你在编译期就抓出类型不匹配。\n\nC 错在“数组定义”和“指针定义”内存模型完全不同，跨文件声明不能互换；D 错在 `extern` 是声明不会新建变量；A 纯属杜撰。"
+    },
+    {
+      "id": "v2-c-abi-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
       "tags": [
-        "位运算",
+        "AAPCS",
+        "函数传参",
         "寄存器",
-        "读改写"
-      ]
-    },
-    {
-      "id": "bit-002",
-      "category": "C语言",
-      "type": "single",
-      "question": "要把寄存器 `REG` 的第 5 位（bit5）清 0，且不影响其他位，正确写法是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "REG |= ~(1 << 5);"
-        },
-        {
-          "key": "B",
-          "text": "REG &= (1 << 5);"
-        },
-        {
-          "key": "C",
-          "text": "REG = ~(1 << 5);"
-        },
-        {
-          "key": "D",
-          "text": "REG &= ~(1 << 5);"
-        }
+        "压栈",
+        "ARM"
       ],
-      "answer": "D",
-      "explanation": "**清零的关键是构造一个「目标位为 0、其余位为 1」的掩码。**\n\n1. `1 << 5` 得到只有 bit5 为 1 的掩码；\n2. 按位取反 `~` 后，变成 bit5 为 0、其余位全为 1；\n3. 再用按位与 `&=`：任何位 `与 0` 变 0、`与 1` 保持原值，于是 bit5 被清 0，其他位不动。\n\n**为什么强调先取反再与？** 因为你想「关掉」某一位，就必须让掩码在该位上是 0。直接 `REG &= (1<<5)` 反而会把除 bit5 外的所有位清 0，是典型错误。",
-      "difficulty": 1,
-      "tags": [
-        "位运算",
-        "寄存器",
-        "读改写"
-      ]
-    },
-    {
-      "id": "bit-003",
-      "category": "C语言",
-      "type": "single",
-      "question": "要把寄存器 `REG` 的第 2 位（bit2）状态翻转（0 变 1、1 变 0），其他位不变，正确写法是？",
+      "question": "在 32 位 ARM Cortex-M（如 STM32F407，遵循 AAPCS 调用约定）上，关于函数参数传递与返回值机制，下列说法准确的是？",
       "options": [
         {
           "key": "A",
-          "text": "REG &= ~(1 << 2);"
+          "text": "所有参数无论多少个一律从右向左全部压栈传递，寄存器 R0~R3 不参与传参"
         },
         {
           "key": "B",
-          "text": "REG |= (1 << 2);"
+          "text": "函数实参列表 `f(g1(), g2())` 中，C 标准强制规定必须先调用 `g2()` 再调用 `g1()`"
         },
         {
           "key": "C",
-          "text": "REG = ~REG;"
+          "text": "前 4 个整型/指针参数依次通过 R0~R3 寄存器传递，超过 4 个的参数才通过栈传递，返回值通常走 R0"
         },
         {
           "key": "D",
-          "text": "REG ^= (1 << 2);"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**翻转用异或 `^`。** 异或的规律是：与 1 异或，原值被翻转；与 0 异或，原值保持不变。\n\n`1 << 2` 得到只有 bit2 为 1 的掩码，`^=` 后 bit2 翻转、其他位与 0 异或保持不变。\n\n**三种基本位操作对应记忆：**\n\n| 需求 | 运算符 | 掩码 |\n|---|---|---|\n| 置 1 | `|=` | 目标位为 1 |\n| 清 0 | `&=` | 目标位为 0（先 `~`） |\n| 翻转 | `^=` | 目标位为 1 |\n\n`REG = ~REG` 会把全部 32 位一起翻转，不符合要求。",
-      "difficulty": 1,
-      "tags": [
-        "位运算",
-        "寄存器"
-      ]
-    },
-    {
-      "id": "bit-004",
-      "category": "C语言",
-      "type": "single",
-      "question": "想判断寄存器 `REG` 的第 4 位（bit4）是否为 1，下列哪种判断写法正确？",
-      "options": [
-        {
-          "key": "A",
-          "text": "if (REG | (1 << 4))"
-        },
-        {
-          "key": "B",
-          "text": "if (REG ^ (1 << 4))"
-        },
-        {
-          "key": "C",
-          "text": "if (REG & (1 << 4))"
-        },
-        {
-          "key": "D",
-          "text": "if (REG == (1 << 4))"
+          "text": "R4~R11 属于调用者保存寄存器，被调函数可以随意改写而无需在入口压栈保护"
         }
       ],
       "answer": "C",
-      "explanation": "**判断某一位要用「与掩码」把该位单独提取出来。** `REG & (1<<4)` 的结果：bit4 为 1 时整体非 0（条件为真），bit4 为 0 时结果为 0（条件为假），其余位被掩码屏蔽，不影响判断。\n\n**为什么不能用 `==`？** `REG == (1<<4)` 要求整个寄存器恰好等于这个掩码，即除 bit4 外所有位都为 0，只要其他位有配置就判断失败。\n\n`|` 的结果几乎总是非 0，`^` 反映的是「是否不同」，都不能用来判断某一位。",
-      "difficulty": 1,
-      "tags": [
-        "位运算",
-        "寄存器"
-      ]
+      "explanation": "传统 x86-32（cdecl）确实习惯把参数从右向左全压栈，但你天天写的 STM32 是 ARM Cortex-M，遵循 **AAPCS（ARM Architecture Procedure Call Standard）**：前 4 个 32 位参数直接塞进 `R0、R1、R2、R3` 零内存开销传递，第 5 个及以上才压栈；32 位返回值放 `R0`（64 位放 `R0:R1`）。这也是为什么你在 pyOCD 看 HardFault 异常压栈帧时，硬件自动帮你保存的正好是 `R0-R3, R12, LR, PC, xPSR` 这 8 个调用者保存寄存器——顺带记住写嵌入式高频函数时，**参数尽量控制在 4 个以内**，性能最好且最省栈！\n\nA 是死背旧 x86 八股的典型错误；D 把保存责任说反了，`R4~R11` 是被调者保存（Callee-saved），被调函数要用必须先 `PUSH` 退出前 `POP`；B 也是经典误区——C 标准**不规定**函数实参的求值顺序，哪怕在从右向左压栈的平台上编译器也完全可以先算左边。"
     },
     {
-      "id": "bit-005",
-      "category": "C语言",
-      "type": "multiple",
-      "question": "关于嵌入式 C 中常见位运算的用途，下列说法正确的有？",
-      "options": [
-        {
-          "key": "A",
-          "text": "`n & 1` 能判断奇偶，结果为 1 表示 n 是奇数"
-        },
-        {
-          "key": "B",
-          "text": "`n >> 1` 对正数等价除 2，通常比除法指令更快"
-        },
-        {
-          "key": "C",
-          "text": "`n & (n-1)` 能消去最低位 1，可判断 2 的幂"
-        },
-        {
-          "key": "D",
-          "text": "位运算只能用于无符号数，对有符号数做移位会报错"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C"
-      ],
-      "explanation": "**A 正确。** 二进制最低位为 1 表示奇数，`n & 1` 单独取出 bit0，是判断奇偶最省的写法。\n\n**B 正确。** 右移一位在数值上等于除以 2（对正数、无符号数成立）。在资源受限的老内核上，移位是单周期操作，而除法可能调用软件库、耗时几十周期，所以寄存器/驱动代码偏爱移位。\n\n**C 正确。** `n & (n-1)` 会把 n 最右边那个 1 清掉；若结果为 0，说明 n 原本只有一个 1，即 n 是 2 的幂。这是经典位操作技巧。\n\n**D 错误。** 有符号数也能做位运算，不会报错；但对有符号负数右移，结果是「算术移位」还是「逻辑移位」由实现定义，可移植性差，所以涉及移位一般用无符号类型更稳妥。",
+      "id": "v2-c-abi-2",
+      "category": "C语言核心",
+      "type": "single",
       "difficulty": 2,
       "tags": [
-        "位运算",
-        "技巧",
-        "性能"
-      ]
-    },
-    {
-      "id": "bit-006",
-      "category": "C语言",
-      "type": "single",
-      "question": "Cortex-M3/M4 的「位带（bit-banding）」机制主要解决什么问题？",
-      "options": [
-        {
-          "key": "A",
-          "text": "把 32 位数据压缩成 1 位存储，节省 SRAM 空间"
-        },
-        {
-          "key": "B",
-          "text": "用硬件自动完成位运算，主要是给浮点操作做加速"
-        },
-        {
-          "key": "C",
-          "text": "通过缓存寄存器值来加速读改写，但仍可能被中断给打断"
-        },
-        {
-          "key": "D",
-          "text": "把单个 bit 的读改写映射成一次原子写，避免中途被打断"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**先看普通「读—改—写」的隐患。** 你用 `REG |= (1<<3)` 改一个标志位，这其实是「读寄存器→改这一位→写回」三步，中间若恰好来了中断、ISR 也改了同一个寄存器的其他位，主程序写回时可能覆盖掉 ISR 的修改，造成丢标志。\n\n**位带把它变成原子操作。** Cortex-M3/M4 划了一块位带区，并给每个 bit 配一个「别名地址」；对这个别名地址做一次普通的 32 位写，硬件就自动完成对目标 bit 的置 1/清 0，整个过程不可被中断打断，无需关中断。\n\n- 它不省存储、不加速取指、也与浮点无关。\n- 注意 Cortex-M0/M0+ 没有位带，移植时要留意。",
-      "difficulty": 2,
-      "tags": [
-        "位带",
-        "原子操作",
-        "Cortex-M"
-      ]
-    },
-    {
-      "id": "kw-024",
-      "category": "C语言",
-      "type": "single",
-      "question": "关于 `volatile`，下列说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "volatile 让变量只能读不能写，写操作会报错"
-        },
-        {
-          "key": "B",
-          "text": "volatile 让变量自动加锁，多线程下绝对安全"
-        },
-        {
-          "key": "C",
-          "text": "volatile 只阻止编译器优化、保证真实读写，不保证原子性"
-        },
-        {
-          "key": "D",
-          "text": "volatile 保证访问原子性，操作不会被中断打断"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**volatile 解决的是「编译器优化」问题，不是「并发原子性」问题。** 它告诉编译器：这个变量可能被硬件、中断或别的执行流改变，不要把它缓存进寄存器、不要合并或删除对它的访问，每次都老老实实地从内存读、向内存写。\n\n**但它不保证一条指令完成。** 比如在 32 位机上访问一个 64 位变量，往往要拆成两条 32 位指令，即使加了 volatile，这两条指令之间仍可能被中断打断，读到一半新一半旧的数据。\n\n**结论：** 要原子性还得靠关中断、位带或专用原子操作，volatile 只是必要条件、不是充分条件。",
-      "difficulty": 2,
-      "tags": [
-        "volatile",
-        "原子性",
-        "编译器优化"
-      ]
-    },
-    {
-      "id": "kw-025",
-      "category": "C语言",
-      "type": "single",
-      "question": "硬件状态寄存器常被声明为 `const volatile uint32_t SR;`，其中 `const volatile` 同时出现，含义是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "volatile 会让 const 失效，变量变成可读写"
-        },
-        {
-          "key": "B",
-          "text": "const 禁止软件写，volatile 允许硬件改，两者不矛盾"
-        },
-        {
-          "key": "C",
-          "text": "const 与 volatile 含义冲突，同时写会编译报错"
-        },
-        {
-          "key": "D",
-          "text": "表示该变量在 Flash 和 RAM 中各存一份副本"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**两个限定词管的是不同维度，所以能共存。**\n\n- `const` 是对「程序员」的约束：这个寄存器是只读的，软件不能给它赋值（强行写会编译报错），防止误操作。\n- `volatile` 是对「编译器」的约束：这个地址的内容会被硬件（比如收发、错误标志）自动改变，每次读取都要重新从硬件读，不能用缓存值。\n\n**典型场景：** 串口状态寄存器里的 RXNE、ORE 等标志，只能由硬件置位/清零，软件只能读，正好同时满足「只读」和「会突变」两个特征。",
-      "difficulty": 2,
-      "tags": [
-        "const",
-        "volatile",
-        "寄存器"
-      ]
-    },
-    {
-      "id": "kw-026",
-      "category": "C语言",
-      "type": "single",
-      "question": "下面两种声明，volatile 修饰的对象分别是什么？\n甲：`volatile uint8_t *p;`\n乙：`uint8_t * volatile p;`",
-      "options": [
-        {
-          "key": "A",
-          "text": "两种写法都不合法，volatile 不能这样搭配"
-        },
-        {
-          "key": "B",
-          "text": "甲修饰指针变量本身，乙修饰指针指向的数据"
-        },
-        {
-          "key": "C",
-          "text": "两者完全等价，volatile 位置不影响修饰对象"
-        },
-        {
-          "key": "D",
-          "text": "甲修饰指针指向的数据，乙修饰指针变量的本身"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**从右往左读声明，看 volatile 紧邻谁。**\n\n- 甲 `volatile uint8_t *p`：volatile 靠近 `uint8_t`，修饰「指向的数据」。表示通过 p 读到的字节是易变的（典型如硬件寄存器），每次解引用都要真实读内存；但指针 p 本身可以被编译器优化。\n- 乙 `uint8_t * volatile p`：volatile 靠近 `p`，修饰「指针变量」。表示 p 这个地址值本身可能被改变，不能缓存；它指向的数据则是普通的。\n\n**记忆方法和 const 一样：** `const int *p` 是数据只读，`int *const p` 是指针固定，volatile 的位置规则完全相同。操作寄存器几乎都用第一种。",
-      "difficulty": 3,
-      "tags": [
-        "volatile",
-        "指针",
-        "声明"
-      ]
-    },
-    {
-      "id": "kw-027",
-      "category": "C语言",
-      "type": "single",
-      "question": "中断服务函数会修改全局标志 `flag`，主循环里 `while(!flag);` 等待。若 `flag` 忘记加 volatile，在较高优化等级下最可能发生？",
-      "options": [
-        {
-          "key": "A",
-          "text": "中断无法再修改 flag，因为它没加 volatile 保护"
-        },
-        {
-          "key": "B",
-          "text": "编译器把 flag 优化成只读一次的死循环，永远等不到置位"
-        },
-        {
-          "key": "C",
-          "text": "功能完全正常，volatile 在这个场景可有可无"
-        },
-        {
-          "key": "D",
-          "text": "编译器把 flag 自动置 1，循环立刻退出，功能正常"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**站在编译器视角看这条循环。** 单看主程序，`while(!flag)` 里没有任何语句修改 flag，编译器在高优化下会认为「flag 不变，读一次就够了」，于是把它优化成：先读一次 flag，若为 0 就跳转到一个无条件死循环，根本不再回内存复查。\n\n**结果：** 即使中断把内存里的 flag 改成了 1，CPU 也不再去读，程序卡死在死循环。这类 bug 在低优化下正常、高优化下才暴露，非常隐蔽。\n\n**正确做法：** 主循环与 ISR 之间的共享变量必须 `volatile`；若还要保证多字节访问不被打断，再配合关中断等手段。",
-      "difficulty": 2,
-      "tags": [
-        "volatile",
-        "中断",
-        "编译器优化"
-      ]
-    },
-    {
-      "id": "ptr-014",
-      "category": "C语言",
-      "type": "single",
-      "question": "声明一个「函数指针数组」，数组每个元素都是指向 `int func(int)` 这类函数的指针，正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "int arr[10](int);"
-        },
-        {
-          "key": "B",
-          "text": "int (*arr)(int)[10];"
-        },
-        {
-          "key": "C",
-          "text": "int *arr[10](int);"
-        },
-        {
-          "key": "D",
-          "text": "int (*arr[10])(int);"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**从内向外拆。** `arr[10]` 说明 arr 是含 10 个元素的数组；`(*arr[10])` 说明每个元素是指针；`int ...(int)` 说明这些指针指向「接收一个 int、返回 int」的函数。这就是函数指针数组，也叫**转移表（jump table）**。\n\n**它在嵌入式里干嘛用？** 当你要根据一个编号（比如命令字、状态码）执行不同处理函数时，可以用 `arr[code](arg)` 直接索引调用，替代一长串 `switch-case`，命令解析器、协议分发经常这么写。\n\n其余选项的括号位置都不能正确表达「数组里装的是函数指针」。",
-      "difficulty": 3,
-      "tags": [
-        "函数指针",
-        "指针数组",
-        "转移表"
-      ]
-    },
-    {
-      "id": "ptr-015",
-      "category": "C语言",
-      "type": "single",
-      "question": "驱动里常见这种注册：`void uart_on_rx(void (*cb)(uint8_t));`，参数 `cb` 的本质和作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "cb 是普通变量，用来暂存收到的字节数据，与调用无关"
-        },
-        {
-          "key": "B",
-          "text": "cb 是函数指针，把收数据后要执行的函数传给驱动，即回调"
-        },
-        {
-          "key": "C",
-          "text": "cb 是数组参数，驱动把收到的数据逐个写进该数组"
-        },
-        {
-          "key": "D",
-          "text": "cb 是返回 uint8_t 的函数，驱动调用它取得一个字节"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**先看参数类型。** `void (*cb)(uint8_t)` 表示 cb 是一个指针，指向「接收 uint8_t、无返回值」的函数。\n\n**为什么驱动要这样设计？** 驱动本身不知道你收到一个字节后具体想干嘛（是存缓存、点灯还是解析协议），于是它只负责收发，把「收到数据」这个时机通过你注册进来的 cb 通知你。这就是**回调（callback）**，是分层解耦的核心手段。\n\n**好处：** 驱动不用改，换个应用只要换个回调函数即可。HAL 里的各种 `HAL_UART_RxCpltCallback` 全是这个套路。",
-      "difficulty": 2,
-      "tags": [
-        "函数指针",
-        "回调",
-        "驱动分层"
-      ]
-    },
-    {
-      "id": "ptr-016",
-      "category": "C语言",
-      "type": "single",
-      "question": "二维数组 `int a[3][4];`，用「数组指针」`int (*p)[4] = a;` 遍历，`p++` 之后指针移动的距离是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "移动一整行，即 4 个 int、16 字节，指向 a[1]"
-        },
-        {
-          "key": "B",
-          "text": "移动一个元素，即 1 个 int、4 字节，指向 a[0][1]"
-        },
-        {
-          "key": "C",
-          "text": "类型不匹配不能赋值，数组指针并不能去指向这个二维数组"
-        },
-        {
-          "key": "D",
-          "text": "移动一个字节，指针按 char 步进到下一个内存地址"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**关键理解 p 指向的「单位」是什么。** `int (*p)[4]` 表示 p 指向一个「含 4 个 int 的数组」，也就是二维数组的一整行。指针加 1 按它指向类型的大小前进，所以 `p++` 跨过 `4 × 4 = 16` 字节，正好落到下一行。\n\n**对比普通指针：** 若写成 `int *q = &a[0][0]; q++`，只移动一个 int（4 字节）。\n\n这就是为什么遍历二维数组要用「指向行的数组指针」，它的步进天然按行对齐，`p[i][j]` 就能访问第 i 行第 j 列。",
-      "difficulty": 3,
-      "tags": [
-        "数组指针",
-        "二维数组",
-        "指针运算"
-      ]
-    },
-    {
-      "id": "ptr-017",
-      "category": "C语言",
-      "type": "single",
-      "question": "`void *` 类型指针在嵌入式 C 中的典型用途，下列描述正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "它是通用指针，承载任意类型地址，用前再转成具体类型"
-        },
-        {
-          "key": "B",
-          "text": "它指向 void 类型数据，只能存地址 0，不能存别的"
-        },
-        {
-          "key": "C",
-          "text": "它不能做函数参数，只能用于函数内部的局部变量"
-        },
-        {
-          "key": "D",
-          "text": "它能直接解引用，编译器按 1 字节步长读取数据"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**void* 是「无类型」地址。** 它只保存一个内存地址，不关心那里存的是 int、结构体还是寄存器，所以能统一承载任意类型的指针。`memcpy(void *dst, const void *src, ...)` 因此能拷贝任何数据。\n\n**使用规则：**\n\n1. 其他类型指针可以隐式转成 void*；\n2. 转回具体类型后才能解引用——因为编译器不知道 void* 的步长，直接 `*p` 会报错；\n3. 在 C 里 void* 也不能直接做指针运算（GCC 有扩展但不可移植）。\n\n驱动常用它存「用户私有数据」，再在回调里转回自己的结构体。",
-      "difficulty": 2,
-      "tags": [
-        "void指针",
-        "通用类型",
-        "内存"
-      ]
-    },
-    {
-      "id": "ptr-018",
-      "category": "C语言",
-      "type": "single",
-      "question": "对比 `char *p = \"abc\";` 和 `char a[] = \"abc\";`，下列说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "a 指向只读常量、改它未定义；p 是栈上可写副本"
-        },
-        {
-          "key": "B",
-          "text": "p 和 a 完全等价，都能随意修改，没有任何区别"
-        },
-        {
-          "key": "C",
-          "text": "p 指向只读常量、改它未定义；a 是栈上可写副本"
-        },
-        {
-          "key": "D",
-          "text": "p 和 a 都不合法，字符串必须用 const 数组接收"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**字符串字面量本身存放在只读常量区。** `char *p = \"abc\"` 只是让指针指向那个只读常量，通过 `p[0]='X'` 去改它属于未定义行为，在有内存保护的系统上会直接触发异常。\n\n**数组则是拷贝一份。** `char a[] = \"abc\"` 会在栈（或指定存储区）开辟空间，把字面量的内容复制进去，所以 `a[0]='X'` 是合法的，改的是自己的副本。\n\n**嵌入式提醒：** 单片机上常量一般落在 Flash，指针指向 Flash 而数组在 RAM，二者存储位置和可写性都不同，这也是为什么常量字符串用指针更省 RAM。",
-      "difficulty": 2,
-      "tags": [
-        "字符串",
-        "指针",
-        "存储区"
-      ]
-    },
-    {
-      "id": "ptr-019",
-      "category": "C语言",
-      "type": "single",
-      "question": "C99 关键字 `restrict`（如 `void f(int *restrict a, int *restrict b)`）向编译器做出的承诺是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "它承诺无别名，编译器可据此做更激进的优化"
-        },
-        {
-          "key": "B",
-          "text": "它要求变量用寄存器实现，不能放在内存里"
-        },
-        {
-          "key": "C",
-          "text": "它在运行时检查越界，指针一旦出错会抛异常"
-        },
-        {
-          "key": "D",
-          "text": "它表示内容只读，通过该指针不能修改任何数据"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**restrict 是给编译器的「无别名」承诺。** 编译器优化时最怕两个指针指向同一地址——改了 a 会不会影响 b 读到的值？为安全只能保守处理。加了 restrict 等于程序员保证：在这块内存的生命周期内，只有这个指针能访问它，没有别的别名。\n\n**收益：** 编译器可以把数据留在寄存器、重排指令，明显提升性能，`memcpy`、`memset` 的标准原型就用了 restrict。\n\n**风险：** 它只是承诺、不做运行时检查；如果你让两个 restrict 指针实际指向同一内存还去操作，结果未定义，要自己保证。",
-      "difficulty": 3,
-      "tags": [
-        "restrict",
-        "指针别名",
-        "优化"
-      ]
-    },
-    {
-      "id": "ptr-020",
-      "category": "C语言",
-      "type": "single",
-      "question": "函数 `void f(int *a, int *b){ *a=1; *b=2; return *a; }` 在编译器无法确定 a、b 是否同一地址时，会怎样影响优化？",
-      "options": [
-        {
-          "key": "A",
-          "text": "编译器直接报错，无法确定这两个指针之间的关系"
-        },
-        {
-          "key": "B",
-          "text": "编译器判定同类型指针不可能相等，直接缓存值 1"
-        },
-        {
-          "key": "C",
-          "text": "编译器保守重读 *a，因若 a==b，*b=2 已改它"
-        },
-        {
-          "key": "D",
-          "text": "编译器直接返回 1，无需考虑 a、b 相等的情况"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**这就是「指针别名」阻碍优化的典型例子。** 如果调用时让 a 和 b 指向同一变量，执行 `*a=1` 后再 `*b=2`，那块内存最终是 2，函数应返回 2；只有 a、b 不同时才返回 1。\n\n**编译器无法跨函数知道实参关系**，为保证两种情况都正确，只能在 `return *a` 时老老实实地再读一次内存，没法把 1 缓存下来。\n\n**怎么帮它？** 若你确定两者不重叠，加 `restrict` 限定，编译器就敢直接用缓存值、生成更优代码。这也解释了为什么别名分析是 C 优化的关键。",
-      "difficulty": 3,
-      "tags": [
-        "指针别名",
-        "restrict",
-        "优化"
-      ]
-    },
-    {
-      "id": "ptr-021",
-      "category": "C语言",
-      "type": "single",
-      "question": "把函数指针作为参数传进另一个函数（如 `void work(void (*done)(void))`），这种设计在驱动分层中的主要价值是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "它替代所有变量，减少程序的内存占用"
-        },
-        {
-          "key": "B",
-          "text": "它让上层注入行为，下层不依赖具体上层，实现解耦"
-        },
-        {
-          "key": "C",
-          "text": "它限制函数只能被调用一次，重复调用报错"
-        },
-        {
-          "key": "D",
-          "text": "它让函数执行更快，省去函数调用的开销"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**这是回调/控制反转（IoC）的本质。** 下层通用模块（比如一个传输函数）负责通用流程，流程走到某个节点时，调用你通过函数指针传进来的 done，让上层决定具体动作。\n\n**为什么重要：** 下层代码因此不需要 `#include` 上层、也不认识具体业务，反过来由上层「注入」行为。这样下层可以被多个项目复用，单元测试时还能传入假的回调做验证。\n\n它不直接提速、也不省内存，价值在于**可复用和解耦**，是写可维护驱动的基本功。",
-      "difficulty": 2,
-      "tags": [
-        "函数指针",
-        "回调",
-        "解耦"
-      ]
-    },
-    {
-      "id": "mem-011",
-      "category": "C语言",
-      "type": "single",
-      "question": "32 位系统、默认按自然长度对齐，`struct S { char a; int b; char c; };` 中 `sizeof(struct S)` 最可能是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "6"
-        },
-        {
-          "key": "B",
-          "text": "8"
-        },
-        {
-          "key": "C",
-          "text": "12"
-        },
-        {
-          "key": "D",
-          "text": "9"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**对齐规则：每个成员的偏移量必须是自身大小的整数倍，结构体总大小还要是最大成员的整数倍。**\n\n- a 占 1 字节（偏移 0）；\n- b 是 int（4 字节），偏移 1 不合法，补 3 字节填充，b 放在偏移 4；\n- c 占 1 字节（偏移 8）；\n- 当前共 9 字节，最大成员是 4，向上取整到 4 的倍数，再补 3 字节，共 **12**。\n\n**为什么要对齐？** 32 位内核一次按 4 字节对齐访问最高效，未对齐数据可能要拆两次访问甚至触发异常，填充就是用少量空间换访问效率。",
-      "difficulty": 2,
-      "tags": [
-        "内存对齐",
-        "结构体",
-        "sizeof"
-      ]
-    },
-    {
-      "id": "mem-012",
-      "category": "C语言",
-      "type": "single",
-      "question": "用 `#pragma pack(1)` 让结构体按 1 字节紧凑对齐后，下列说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "它没有任何影响，纯粹只是代码书写风格"
-        },
-        {
-          "key": "B",
-          "text": "它把所有成员都改成 1 字节类型，改变布局"
-        },
-        {
-          "key": "C",
-          "text": "它省掉填充、结构变小，但未对齐访问可能变慢"
-        },
-        {
-          "key": "D",
-          "text": "它增加填充、结构变大，访问速度反而更快"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**pack(1) 强制 1 字节对齐，等于取消所有填充。** 好处是结构体布局和外部协议/硬件帧严格一致、不浪费空间，所以解析通信报文、映射硬件寄存器时常用。\n\n**代价：** 像 int 这类多字节成员可能落在非 4 字节对齐的地址上。Cortex-M 上未对齐访问要么由内核拆成多次、效率下降，个别指令或更严格的 RISC 架构会直接产生异常。\n\n**结论：** 紧凑结构体适合「必须与外部字节布局一致」的场景，普通内部数据结构保持默认对齐更安全高效。",
-      "difficulty": 2,
-      "tags": [
-        "内存对齐",
-        "pragma",
-        "结构体"
-      ]
-    },
-    {
-      "id": "mem-013",
-      "category": "C语言",
-      "type": "single",
-      "question": "用位域描述寄存器字段：`struct { uint32_t en:1; uint32_t mode:3; uint32_t :0; uint32_t flag:1; } r;`，下列关于位域的说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "位域按 bit 命名字段直观，但排列与编译器、端序相关"
-        },
-        {
-          "key": "B",
-          "text": "位域能保证各个编译器都生成完全相同的字节布局"
-        },
-        {
-          "key": "C",
-          "text": "`:0` 表示该字段占 0 位，在结构里没有任何作用"
-        },
-        {
-          "key": "D",
-          "text": "位域只能用于 8 位变量，不能描述 32 位寄存器"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**位域让你直接给寄存器里的几个 bit 起名字。** `en:1` 占 1 位、`mode:3` 占 3 位，写 `r.en=1` 就等于改对应 bit，比手动掩码更直观，特别适合描述寄存器。\n\n**隐患在可移植性。** C 标准没有规定位域从左还是从右分配、跨存储单元时怎么填充，这些由编译器和大小端决定；`:0` 是强制对齐到下一个存储单元边界，不是「无作用」。\n\n**工程建议：** 同一工具链、固定芯片下用位域没问题；要做严格跨平台或与外部协议逐位对应时，显式掩码移位更可靠。",
-      "difficulty": 3,
-      "tags": [
-        "位域",
-        "寄存器",
-        "可移植性"
-      ]
-    },
-    {
-      "id": "mem-014",
-      "category": "C语言",
-      "type": "single",
-      "question": "已知 `uint32_t v = 0x12345678;`，通过 `uint8_t *p = (uint8_t*)&v;` 读到 `p[0] == 0x78`，可判断该系统是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "无法判断端序，仅凭单个字节不足以确定排列"
-        },
-        {
-          "key": "B",
-          "text": "该系统不支持 32 位变量，无法这样转换"
-        },
-        {
-          "key": "C",
-          "text": "小端，低字节 0x78 存在低地址"
-        },
-        {
-          "key": "D",
-          "text": "大端，高字节 0x12 存在低地址"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**端序回答的是「多字节数据的字节排列顺序」。**\n\n- 小端：最低有效字节（这里 0x78）放在最低地址，所以 `p[0]=0x78`；\n- 大端：最高有效字节（0x12）放在最低地址，`p[0]` 会是 0x12。\n\n**为什么嵌入式要懂它？** 不同芯片端序可能不同，通信总线上字节是按顺序发的，若两端理解不一致，多字节数据就会解析错。STM32（Cortex-M）默认是小端；网络协议常用大端，所以有「网络字节序」一说。",
-      "difficulty": 2,
-      "tags": [
-        "大小端",
-        "字节序",
-        "通信"
-      ]
-    },
-    {
-      "id": "mem-015",
-      "category": "C语言",
-      "type": "single",
-      "question": "在函数里先后定义两个局部变量，通常后定义的变量地址比先定义的更小，这反映了栈的什么特征？",
-      "options": [
-        {
-          "key": "A",
-          "text": "栈向高地址生长，每压入变量栈指针就往上走"
-        },
-        {
-          "key": "B",
-          "text": "局部变量地址由变量名长度决定，与栈无关"
-        },
-        {
-          "key": "C",
-          "text": "栈向低地址生长，每压入变量栈指针就往下走"
-        },
-        {
-          "key": "D",
-          "text": "局部变量存在 Flash 中，地址由链接器固定"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**Cortex-M 的栈是「满递减」（full descending）。** 栈指针 SP 初始指向栈区最高地址，每分配局部变量、保存返回地址，SP 就向低地址移动，所以后入栈的变量地址更低。\n\n**理解栈方向的意义：**\n\n1. 解释了为什么局部数组越界（往高地址写）会踩到调用者的栈帧、返回地址；\n2. 操作系统/RTOS 初始化任务栈时要按这个方向布局；\n3. 函数返回时 SP 加回，栈帧自动回收。\n\n注意具体变量布局仍由编译器决定，这里讲的是栈的整体生长方向。",
-      "difficulty": 2,
-      "tags": [
-        "栈",
-        "栈方向",
-        "函数调用"
-      ]
-    },
-    {
-      "id": "mem-016",
-      "category": "C语言",
-      "type": "multiple",
-      "question": "下列哪些是栈溢出（stack overflow）的常见原因或典型现象？",
-      "options": [
-        {
-          "key": "A",
-          "text": "局部大数组、深调用链超过预留栈大小"
-        },
-        {
-          "key": "B",
-          "text": "递归过深或无终止，每层压栈耗尽空间"
-        },
-        {
-          "key": "C",
-          "text": "局部数组写越界，踩坏相邻栈数据或返回地址"
-        },
-        {
-          "key": "D",
-          "text": "全局变量定义过多，占用栈空间导致溢出"
-        }
-      ],
-      "answer": [
-        "A",
-        "B",
-        "C"
-      ],
-      "explanation": "**栈空间是预先固定、通常不大的一块。** A、B、C 都让实际使用超过它：\n\n- 局部数组越界会沿栈破坏其他数据，最危险的是覆盖返回地址，函数返回时跳到非法地址，常表现为 HardFault、随机复位；\n- 递归每层都压入栈帧，没有终止条件会迅速耗尽栈；\n- 大局部数组、深调用链同理。\n\n**D 不属于。** 全局变量放在 RAM 的全局区，不占栈，它过多导致的是 RAM 不够，而不是栈溢出。\n\n**排查：** 可开栈检查/金丝雀（canary）、估算最坏调用深度、用 MSP/PSP 水位线统计实际栈用量。",
-      "difficulty": 2,
-      "tags": [
-        "栈溢出",
-        "HardFault",
-        "递归"
-      ]
-    },
-    {
-      "id": "mem-017",
-      "category": "C语言",
-      "type": "single",
-      "question": "一台长期上电、几乎不重启的嵌入式设备，若驱动里每次事件都 `malloc` 却没有对应 `free`，最主要的后果是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "内存会自动回收，设备长期运行也没有影响"
-        },
-        {
-          "key": "B",
-          "text": "Flash 被写满，程序的代码区域被占用"
-        },
-        {
-          "key": "C",
-          "text": "程序会立刻死机，第一次泄漏之后就无法运行"
-        },
-        {
-          "key": "D",
-          "text": "堆被持续占用、可用内存下降，最终返回 NULL"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**内存泄漏在嵌入式上比 PC 更致命。** PC 程序退出后系统回收内存，而嵌入式设备可能连续运行数月，泄漏的堆不会自动归还，可用堆单调下降，直到某次 `malloc` 拿不到内存返回 NULL；若没检查返回值就解引用，会直接 HardFault。\n\n**为什么强调配对管理：** 谁申请谁释放，异常分支（提前 return、错误处理）也别忘了 free。\n\n**更稳的做法：** 资源受限、要求确定性行为的场景，常改用静态分配或内存池，避免运行时反复 malloc，这也符合安全规范（如 MISRA C 对动态内存的限制）。",
-      "difficulty": 2,
-      "tags": [
+        "值传递",
+        "二级指针",
         "内存泄漏",
-        "malloc",
-        "堆"
-      ]
-    },
-    {
-      "id": "typ-001",
-      "category": "C语言",
-      "type": "single",
-      "question": "嵌入式代码普遍用 `uint32_t`、`int16_t` 这类类型而不是直接写 `int`，主要原因是？",
+        "代码推演"
+      ],
+      "question": "运行下面代码段后，关于 `buf` 的值及内存状态，判断正确的是？\n```c\nvoid alloc_rx(uint8_t *p, size_t n) {\n    p = (uint8_t *)malloc(n);\n}\n\nvoid test(void) {\n    uint8_t *buf = NULL;\n    alloc_rx(buf, 64);\n}\n```",
       "options": [
         {
           "key": "A",
-          "text": "int 宽度随平台变，固定宽度类型保证位数明确"
+          "text": "`alloc_rx` 返回时会自动回收局部变量 `p` 指向的 64 字节堆内存，不会发生泄漏"
         },
         {
           "key": "B",
-          "text": "stdint 类型占用的 Flash 空间更少"
+          "text": "`buf` 依然为 `NULL`，且函数内申请的 64 字节堆内存指针丢失造成内存泄漏"
         },
         {
           "key": "C",
-          "text": "int 不能用于寄存器，只能用 stdint 类型"
+          "text": "`buf` 指向新申请的 64 字节堆内存，后续可直接写入并 `free(buf)`"
         },
         {
           "key": "D",
-          "text": "stdint 类型运行速度一定比 int 更快"
+          "text": "代码无法通过编译，因为 `NULL` 不能作为实参传递给 `uint8_t *` 形参"
         }
       ],
-      "answer": "A",
-      "explanation": "**裸 `int` 的宽度是实现定义的。** 它在 8/16 位老平台可能是 16 位，在 32 位 Cortex-M 上是 32 位，同一份代码换平台，取值范围、结构体大小、通信帧长度都会变，容易出 bug。\n\n**stdint.h 把宽度写死。** `uint32_t` 一定是无符号 32 位、`int16_t` 一定是有符号 16 位，位数和范围明确，操作寄存器、定义协议字段时尤其关键。\n\n**配套还有最值宏**（UINT32_MAX 等）和用于地址的 `uintptr_t`，让代码可移植、意图清晰。",
-      "difficulty": 1,
-      "tags": [
-        "stdint",
-        "可移植性",
-        "数据类型"
-      ]
+      "answer": "B",
+      "explanation": "C 语言里**一切传参本质都是值传递**。把 `buf` 传给 `alloc_rx` 时，形参 `p` 只是把 `buf` 里的值（`NULL`）拷贝了一份放进自己的寄存器/栈槽；函数里执行 `p = malloc(64)` 改的是副本 `p`，外面的 `buf` 纹丝不动仍是 `NULL`。函数返回后 `p` 销毁，那 64 字节堆块彻底失去引用，直接泄漏！想在函数里修改外部指针本身的指向，只有两条正道：① 传二级指针 `void alloc_rx(uint8_t **pp, size_t n)` 内部写 `*pp = malloc(n);`；② 更简洁地直接用返回值返回 `uint8_t *alloc_rx(size_t n)`。\n\nC 误把指针的值传递当成了引用传递；A 混淆了栈变量销毁和堆内存释放（销毁指针不释放堆）；D 错在传 `NULL` 完全合法。"
     },
     {
-      "id": "typ-002",
-      "category": "C语言",
+      "id": "v2-c-abi-3",
+      "category": "C语言核心",
       "type": "single",
-      "question": "`uint8_t x = 255; x = x + 1;` 执行后 x 的值是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "程序崩溃，运行时会检测到溢出错误"
-        },
-        {
-          "key": "B",
-          "text": "保持 255，加法结果被丢弃不变"
-        },
-        {
-          "key": "C",
-          "text": "0，无符号按模 2^8 回绕，溢出良定义"
-        },
-        {
-          "key": "D",
-          "text": "256，变量自动扩展成更宽的类型"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**无符号整数溢出是「良定义」的。** 数学上按模 \\(2^N\\) 计算，8 位最大 255，加 1 超出范围就回绕到 0，进位被丢弃。\n\n**这既是特性也是坑：** 计数器、定时器溢出回绕是正常机制；但如果用无符号变量做减法判断，回绕可能让条件判断出错（比如比较两个时间戳）。\n\n**对比有符号：** 有符号整数溢出是「未定义行为」，编译器可以任意处理，两者性质完全不同，不能混为一谈。",
-      "difficulty": 1,
-      "tags": [
-        "无符号",
-        "整数回绕",
-        "溢出"
-      ]
-    },
-    {
-      "id": "typ-003",
-      "category": "C语言",
-      "type": "single",
-      "question": "关于有符号整数溢出（如 `int i = INT_MAX; i + 1;`），下列说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "和无符号一样按模计算，行为良定义"
-        },
-        {
-          "key": "B",
-          "text": "一定得到 INT_MIN，结果可以放心依赖"
-        },
-        {
-          "key": "C",
-          "text": "未定义行为，标准不规定，优化下结果不可预期"
-        },
-        {
-          "key": "D",
-          "text": "会触发硬件中断，由内核捕获异常"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**有符号溢出是未定义行为，不是简单的补码回绕。** 虽然多数机器用补码、实际可能看到 INT_MIN，但标准故意不规定，编译器可以假设「有符号运算不会溢出」来做优化（比如推断循环条件恒成立），导致高优化下结果与直觉不符。\n\n**工程做法：**\n\n1. 不要依赖溢出后的取值；\n2. 运算前做范围检查，或用更宽的类型；\n3. 编译器可开 `-fwrapv` 把它定义成补码回绕、或 `-ftrapv` 在溢出时陷阱，便于调试。",
-      "difficulty": 2,
-      "tags": [
-        "有符号",
-        "未定义行为",
-        "溢出"
-      ]
-    },
-    {
-      "id": "typ-004",
-      "category": "C语言",
-      "type": "single",
-      "question": "在 32 位系统下，`if (-1 > 1u)` 这个条件的结果是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "编译报错，有符号与无符号不能比较"
-        },
-        {
-          "key": "B",
-          "text": "为假，-1 在数学上显然小于 1"
-        },
-        {
-          "key": "C",
-          "text": "结果随机，取决于运行时的内存状态"
-        },
-        {
-          "key": "D",
-          "text": "为真，-1 转无符号变成很大的正数"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**陷阱在「常用算术转换」。** 当有符号和无符号数混算，且无符号类型不窄于有符号时，有符号操作数会被转成无符号。`-1` 转成 `unsigned` 后按补码变成全 1，即 \\(2^{32}-1 = 4294967295\\)，自然大于 1，所以条件为真。\n\n**这是非常隐蔽的 bug 来源。** 比如 `if (len > some_unsigned)` 或循环里有符号无符号混用，结果可能和数学直觉完全相反，还常伴随编译器警告。\n\n**预防：** 保持比较两边类型一致，长度/计数变量习惯用无符号或统一用有符号并留意警告。",
-      "difficulty": 2,
-      "tags": [
-        "隐式转换",
-        "无符号",
-        "类型陷阱"
-      ]
-    },
-    {
-      "id": "typ-005",
-      "category": "C语言",
-      "type": "single",
-      "question": "判断两个浮点数是否相等，为什么不建议直接写 `if (f1 == f2)`？",
-      "options": [
-        {
-          "key": "A",
-          "text": "浮点有误差，应判断差值是否小于 epsilon"
-        },
-        {
-          "key": "B",
-          "text": "浮点比较一定会得到错误结果，不能使用"
-        },
-        {
-          "key": "C",
-          "text": "C 语言不支持浮点的 == 运算，会报错"
-        },
-        {
-          "key": "D",
-          "text": "浮点数只能转换成整数之后才能做比较"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**很多小数无法用二进制浮点精确表示。** 加上运算过程中的舍入误差，两条路径算出的「理论相等」结果，实际可能差 \\(10^{-7}\\) 量级，直接 `==` 就判定不等。\n\n**正确做法：** 比较距离，`if (fabs(f1 - f2) < EPS)`，EPS 按场景选合适阈值；判断是否接近 0 同理。\n\n**嵌入式提醒：** 没 FPU 的内核上浮点由软件模拟、很慢且代码量大，能用定点（Q 格式）就别用浮点；真要用浮点，比较方式和性能都要考虑。",
-      "difficulty": 2,
-      "tags": [
-        "浮点",
-        "epsilon",
-        "比较"
-      ]
-    },
-    {
-      "id": "pp-012",
-      "category": "C语言",
-      "type": "single",
-      "question": "宏 `#define SQ(x) x*x`，调用 `int a=3; int b=SQ(a+1);`，b 的实际结果是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "7，替换成 a+1*a+1，按优先级先算乘法"
-        },
-        {
-          "key": "B",
-          "text": "9，宏只对参数求值一次，得到 a^2"
-        },
-        {
-          "key": "C",
-          "text": "4，宏按加法结果直接返回，得到 a+1"
-        },
-        {
-          "key": "D",
-          "text": "16，宏先算参数再平方，得到 (a+1)^2"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**宏是「纯文本替换」，不会先算参数、也不管优先级。** `SQ(a+1)` 被原样替换成 `a+1*a+1`，按运算优先级先算乘法：`3 + (1*3) + 1 = 7`，而不是期望的 `(3+1)²=16`。\n\n**这暴露宏的两类典型问题：**\n\n1. 没给参数加括号，优先级被破坏；\n2. 若参数带自增等副作用，可能被多次求值。\n\n**正确写法：** `#define SQ(x) ((x)*(x))`，整体和每个参数都加括号。更复杂的逻辑优先用 `static inline` 函数，它有类型检查、参数只求值一次。",
-      "difficulty": 2,
-      "tags": [
-        "宏",
-        "文本替换",
-        "副作用"
-      ]
-    },
-    {
-      "id": "pp-013",
-      "category": "C语言",
-      "type": "single",
-      "question": "多语句宏常被 `do { ... } while(0)` 包裹，最主要的原因是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "让宏成为一条语句，加分号安全，if/else 不出错"
-        },
-        {
-          "key": "B",
-          "text": "让宏里的代码循环执行，直到条件为假时才会停止"
-        },
-        {
-          "key": "C",
-          "text": "防止宏被重复定义，链接时只保留其中的一份"
-        },
-        {
-          "key": "D",
-          "text": "提高宏的运行速度，省去函数调用的额外开销"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**问题源于裸的多语句宏。** 若宏写成 `{ a(); b(); }`，在 `if(x) MY_MACRO(); else ...` 里，宏展开后的分号会让语句结构错乱，else 找不到匹配的 if。\n\n**do-while(0) 巧妙解决。** 它整体是一个循环语句，但条件恒为 0、只执行一次，调用处写 `MY_MACRO();` 正好是一条带分号的合法语句，在任何 if/else 后面都安全，且没有真正的循环开销（编译器会优化掉）。\n\n这是 Linux 内核等代码里封装多语句宏的标准写法。",
-      "difficulty": 2,
-      "tags": [
-        "宏",
-        "do-while",
-        "语句封装"
-      ]
-    },
-    {
-      "id": "pp-014",
-      "category": "C语言",
-      "type": "single",
-      "question": "预处理运算符 `#` 和 `##` 的作用分别是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "# 把参数字符串化，## 拼接两个记号"
-        },
-        {
-          "key": "B",
-          "text": "# 做数学运算，## 做类型转换"
-        },
-        {
-          "key": "C",
-          "text": "# 是注释符号，## 是逻辑与运算"
-        },
-        {
-          "key": "D",
-          "text": "# 包含头文件，## 用于条件编译"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**这两个是预处理阶段的专用运算符。**\n\n- `#x`：把宏参数字符串化，`#define STR(x) #x`，则 `STR(hello)` 展开成 `\"hello\"`，常用于把变量名/错误码转成日志文本；\n- `a##b`：记号拼接，`#define REG(n) UART##n`，则 `REG(1)` 拼成 `UART1`，常用于按编号生成寄存器名或符号。\n\n**注意它们在预处理期工作**，拼接结果必须构成合法记号，否则编译报错；理解它们能看懂很多底层宏和寄存器定义。",
       "difficulty": 3,
       "tags": [
-        "预处理",
-        "字符串化",
-        "记号拼接"
-      ]
-    },
-    {
-      "id": "pp-015",
-      "category": "C语言",
-      "type": "single",
-      "question": "用 `#ifdef DEBUG ... #else ... #endif` 包住调试打印，这种条件编译的典型好处是？",
+        "结构体传参",
+        "FreeRTOS",
+        "栈溢出",
+        "性能优化"
+      ],
+      "question": "在你的 STM32F407 + FreeRTOS 天气时钟中，传感器/显示任务栈深为 `512 words`（2048 字节）。某结构体 `weather_info_t` 含城市名、多日预报等字段共占 640 字节。若把绘制函数写成 `void ui_render(weather_info_t info)` 并在内部又按值传给子函数 `void ui_draw_card(weather_info_t info)`，最直接的工程风险与改进方案是？",
       "options": [
         {
           "key": "A",
-          "text": "运行时自动判断程序是否出错并切换"
+          "text": "C 语言禁止大结构体按值传参，必须开启 C99 扩展选项才能把 640 字节传入函数"
         },
         {
           "key": "B",
-          "text": "替代 if 语句，主要为提高可读性"
+          "text": "结构体按值传参会把副本拷入堆区，导致 FreeRTOS 的 `heap_4` 迅速耗尽并碎片化"
         },
         {
           "key": "C",
-          "text": "条件里的代码永远不会被编译"
+          "text": "把结构体成员全部改成 `static` 即可消除按值传参栈拷贝，无需修改函数形参类型"
         },
         {
           "key": "D",
-          "text": "按是否定义宏切换代码，发布版可彻底去掉"
+          "text": "两层值传参单次耗 1280B 栈空间，叠加中断和库调用极易爆栈，应改传 `const *`"
         }
       ],
       "answer": "D",
-      "explanation": "**条件编译在预处理阶段决定保留哪段代码。** 定义了 DEBUG 就编入调试打印，不定义时，那部分源码连编译都不参与，最终二进制里完全不存在，零开销，适合 Flash 紧张的单片机。\n\n**和普通 if 的区别：** 普通 if 的两个分支一般都要编译、占用空间，运行时才选择；条件编译是编译期裁剪。\n\n**常见用途：** 调试开关、按芯片型号/平台裁剪功能、头文件守卫，HAL 里大量用它区分不同系列。",
-      "difficulty": 1,
-      "tags": [
-        "条件编译",
-        "调试",
-        "裁剪"
-      ]
+      "explanation": "结构体按值传参在 B 里语法完全合法，但代价极高：每调用一层，编译器都要在当前任务栈上划出 640 字节空间并执行一次 640 字节拷贝！两层调用直接吃掉 1280 字节，你的 FreeRTOS 任务总共才 2048 字节栈，再叠加上 `snprintf`（很吃栈！）和随时可能进来的外设中断压栈，极易瞬间踩穿任务栈触发 `vApplicationStackOverflowHook` 或 HardFault！改成传常量指针 `void ui_render(const weather_info_t *info)` 后，每层只需 4 字节（甚至直接走 `R0` 寄存器 0 栈开销），既快又省栈，还能靠 `const` 防止渲染函数误改数据。\n\nA 错在 C89 起就支持结构体值传参；B 错在值传参走的是栈不是堆；C 错在 C 语言结构体成员根本不允许加 `static`（那是 C++ 的语法）。"
     },
     {
-      "id": "pp-016",
-      "category": "C语言",
+      "id": "v2-c-ree-1",
+      "category": "C语言核心",
       "type": "single",
-      "question": "可变参数宏 `#define LOG(fmt, ...) printf(fmt, __VA_ARGS__)` 中 `__VA_ARGS__` 代表？",
-      "options": [
-        {
-          "key": "A",
-          "text": "代表一个固定的全局变量的名称"
-        },
-        {
-          "key": "B",
-          "text": "代表该函数被调用时的返回值"
-        },
-        {
-          "key": "C",
-          "text": "代表当前源文件的文件名称"
-        },
-        {
-          "key": "D",
-          "text": "代表省略号对应的可变参数，整体替换"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**`__VA_ARGS__` 承接宏定义里 `...` 的全部实参。** 这样 `LOG(\"x=%d\", x)` 展开时，`__VA_ARGS__` 被替换成 `x`，从而能像 printf 一样接收任意数量参数，统一封装日志输出。\n\n**工程价值：** 可以在宏里统一加级别、文件名、行号（`__FILE__`、`__LINE__`），再用条件编译一键关闭所有日志。\n\n**注意：** 当可变参数个数为 0 时，某些编译器会留下多余逗号，C99 之后可用 `##__VA_ARGS__`（GCC 扩展）或 `__VA_OPT__`（C20）处理。",
-      "difficulty": 3,
-      "tags": [
-        "可变参数宏",
-        "日志",
-        "VA_ARGS"
-      ]
-    },
-    {
-      "id": "isr-001",
-      "category": "C语言",
-      "type": "single",
-      "question": "一个函数要能被主循环和多个中断安全地「同时」调用（即可重入），它必须满足的核心条件是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "函数体里面不能定义任何的局部变量"
-        },
-        {
-          "key": "B",
-          "text": "必须用 inline 关键字定义"
-        },
-        {
-          "key": "C",
-          "text": "不依赖静态/全局可变状态，状态由参数栈提供"
-        },
-        {
-          "key": "D",
-          "text": "函数内部不能调用其他的任何函数"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**可重入的关键是「每次调用各自独立、互不共享可变状态」。** 栈上的局部变量每次调用都有独立副本，所以用局部变量、由参数传入数据是安全的；危险的是 static 局部变量和全局变量——它们只有一份，若调用进行到一半被中断、中断里又调用同一函数，就会互相踩这份共享状态。\n\n**B、C、D 都不是必要条件。** 局部变量、调用别的函数都可以，只要被调用的也是可重入的。\n\n写中断会用到的工具函数时，按这个标准设计，才能避免偶发的难查 bug。",
       "difficulty": 2,
       "tags": [
         "可重入",
-        "中断",
-        "函数设计"
-      ]
-    },
-    {
-      "id": "isr-002",
-      "category": "C语言",
-      "type": "single",
-      "question": "中断服务函数里通常不应该直接调用 `printf`、`malloc`、`strtok` 这类函数，主要原因是？",
+        "线程安全",
+        "死锁",
+        "中断"
+      ],
+      "question": "关于“可重入函数（Reentrant）”与“线程安全函数（Thread-Safe）”的关系，下列判断最严谨的是？",
       "options": [
         {
           "key": "A",
-          "text": "这些函数的代码太长，Flash 放不下"
+          "text": "线程安全必可重入；而可重入函数因不加锁，在多核或多任务抢占时必然发生数据错乱"
         },
         {
           "key": "B",
-          "text": "C 规定 ISR 只能调用 void 函数"
+          "text": "可重入必线程安全；但靠互斥锁实现的线程安全通常不可重入，被同流中断重入会死锁"
         },
         {
           "key": "C",
-          "text": "它们会自动关闭系统的所有中断使能位"
+          "text": "只要函数内部不调用 `malloc` 申请堆内存，就天然同时满足可重入与线程安全特性"
         },
         {
           "key": "D",
-          "text": "它们不可重入且可能阻塞，破坏状态或久停留"
+          "text": "两者完全等价：只要函数内用互斥锁保护了全局变量，就同时满足线程安全与可重入"
         }
       ],
-      "answer": "D",
-      "explanation": "**ISR 要求快进快出、且调用的代码可重入。**\n\n- `malloc` 操作全局堆、带内部锁，`strtok` 用静态指针记录上次位置，`printf` 内部有缓冲/状态，它们都不可重入：若主程序正在执行时被中断、ISR 又调用，共享状态会被破坏；\n- 这类函数还可能阻塞或耗时很长，违背中断要短的原则。\n\n**正确做法：** ISR 里只做置标志、读/写数据、唤醒任务等轻量动作，把打印、复杂处理放到主循环或任务里，根据标志再执行。",
-      "difficulty": 2,
+      "answer": "B",
+      "explanation": "这是区分“背过概念”和“真正懂嵌入式并发”的黄金试金石：**可重入**要求函数在执行到任意一条指令被中断（或信号、递归）打断，并在同一线程里再次进入该函数时依然完全正确——它只操作自己的栈上局部变量或调用者各自传入的内存，不依赖任何共享静态状态和不可重入锁，因此**可重入必然线程安全**。反过来，一个操作全局缓存、靠普通非递归互斥锁保证线程安全的函数，在多任务间确实安全；但如果任务 A 刚拿了锁还没释放，就被中断（或 Linux 信号处理函数）打断并再次调用它，中断再去等同一把锁，就会当场把自己锁死！\n\nD 和 A 把包含关系搞反了；C 忽略了共享全局变量和 `static` 局部变量同样会破坏可重入性。"
+    },
+    {
+      "id": "v2-c-ree-2",
+      "category": "C语言核心",
+      "type": "multiple",
+      "difficulty": 3,
       "tags": [
-        "中断",
         "可重入",
-        "ISR"
-      ]
-    },
-    {
-      "id": "isr-003",
-      "category": "C语言",
-      "type": "single",
-      "question": "启动文件/HAL 里的中断处理函数常带 `__weak` 弱定义，用户再写一个同名函数即可生效，这利用了什么机制？",
+        "FreeRTOS",
+        "ISR",
+        "static",
+        "strtok"
+      ],
+      "question": "在 STM32 + FreeRTOS 工程中，一个工具函数会被多个任务及定时器回调并发调用。下列哪些实现细节会破坏该函数的可重入性？（多选）",
       "options": [
         {
           "key": "A",
-          "text": "弱符号机制，有强符号用强的，没有用弱的"
+          "text": "内部调用标准 C 库函数 `strtok()` 切分 AT 指令回复字符串"
         },
         {
           "key": "B",
-          "text": "这是 C 语言里的函数重载机制"
+          "text": "只使用函数栈上的局部变量和调用者各自传入的输出缓冲区指针"
         },
         {
           "key": "C",
-          "text": "弱符号在运行时会自动进行重命名"
+          "text": "直接修改文件级全局变量 `g_parse_idx` 且未做隔离"
         },
         {
           "key": "D",
-          "text": "弱定义让函数不被编译进最终二进制"
+          "text": "函数内使用 `static char tmp[32];` 拼接字符串并返回其地址"
         }
       ],
-      "answer": "A",
-      "explanation": "**符号分强弱，链接器优先强符号。** 启动文件给每个中断向量配一个 `__weak` 的空函数（往往是死循环或直接返回），保证向量表总有合法入口；当你在自己的 .c 里写一个同名的普通（强）函数，链接器就用你的实现覆盖弱的，无需改启动文件。\n\n**好处：** 没用到的中断有安全兜底，用到的直接写同名 ISR 即可，这也是 HAL 回调可被用户重写的原理。\n\n注意它和 C++ 重载无关，C 里同名强定义只能有一个，否则会报重复定义。",
+      "answer": [
+        "A",
+        "C",
+        "D"
+      ],
+      "explanation": "判断可重入性的核心就看一点：**函数是否依赖跨调用共享的可变状态**。D 里的 `static` 局部数组在 `.bss` 里全程序只有一份，任务 1 刚拼完一半切到任务 2，数据立刻被覆写污染；A 里的 `strtok()` 底层恰恰藏了一个内部静态指针记录上次切到哪儿，是 C 标准库最著名的不可重入函数之一；D 裸改全局变量同样会被并发踩踏。只有 B 把全部状态严格限定在各自独立的任务栈和调用者私有缓冲区内，满足可重入与线程安全。"
+    },
+    {
+      "id": "v2-c-ree-3",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "strtok",
+        "strtok_r",
+        "可重入",
+        "FreeRTOS",
+        "ESP32"
+      ],
+      "question": "在你的 FreeRTOS 天气时钟里，网络任务解析 ESP32 串口回复，同时调试命令任务也在解析串口输入。两个任务都使用了 `strtok(buf, \",\")`，压力测试时偶发解析出对方任务的半截字段。最准确的根因和修法是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "FreeRTOS 两个任务不能同时调用同一个标准库代码段，必须把 `strtok` 复制两份改名分别调用"
+        },
+        {
+          "key": "B",
+          "text": "`strtok` 内部用静态指针保存上次扫描位置导致多任务串扰，应改用带调用者状态指针的 `strtok_r` 或手写无状态扫描"
+        },
+        {
+          "key": "C",
+          "text": "`strtok` 每次调用都会动态 `malloc` 新子串，改用更大的 `heap_4` 总堆空间就能消除串扰"
+        },
+        {
+          "key": "D",
+          "text": "`strtok` 会修改静态常量区的分隔符 `\",\"`，只需把分隔符改成栈上局部数组 `char d[] = \",\";` 即可解决"
+        }
+      ],
+      "answer": "B",
+      "explanation": "`strtok(NULL, \",\")` 之所以传 `NULL` 还能接着往下切，是因为 C 库内部悄悄维护了一个全局/静态指针 `save_ptr`。任务 1 切到一半发生 FreeRTOS 时间片轮转或高优先级抢占，任务 2 调用 `strtok(buf2, \",\")` 直接把那个全局 `save_ptr` 改指到 `buf2` 了；等任务 1 恢复再调 `strtok(NULL, \",\")`，顺手就把任务 2 的缓冲区切了出来！标准解法是换用 POSIX 可重入版 `strtok_r(buf, \",\", &saveptr)`（每个任务用自己栈上的 `char *saveptr`），或在嵌入式小系统里用 `strchr` 手写 10 行无状态游标扫描（顺便连 `strtok` 修改原字符串填 `'\\0'` 的副作用也一起规避了）。\n\nD 错在 `strtok` 改的是第一个参数 `buf` 不是分隔符；A 错在只读代码段 `.text` 本来就可安全共享执行，冲突的是可变静态数据；C 错在 `strtok` 不调用 `malloc`。"
+    },
+    {
+      "id": "v2-c-wek-1",
+      "category": "C语言核心",
+      "type": "single",
       "difficulty": 2,
       "tags": [
         "弱符号",
-        "weak",
-        "链接"
-      ]
-    },
-    {
-      "id": "isr-004",
-      "category": "C语言",
-      "type": "single",
-      "question": "C 程序里初始化的全局变量和未初始化的全局变量，在启动时分别由谁、怎么处理？",
-      "options": [
-        {
-          "key": "A",
-          "text": "未初始化全局变量值随机，不能假设其初值为 0"
-        },
-        {
-          "key": "B",
-          "text": "全局变量都存在 Flash，运行时不占 RAM"
-        },
-        {
-          "key": "C",
-          "text": "由 main 里的语句逐个地进行初始化的处理"
-        },
-        {
-          "key": "D",
-          "text": "启动代码复制 .data、清零 .bss 进 main"
-        }
+        "强符号",
+        "链接器",
+        "HAL库"
       ],
-      "answer": "D",
-      "explanation": "**这正是「启动文件」在 main 之前干的核心工作。**\n\n- 有初值的全局/静态变量属于 `.data`：初值存在 Flash，上电后启动代码把它复制到 RAM 对应位置；\n- 未初始化的属于 `.bss`：不占 Flash 数据，启动代码把这整块 RAM 清零，所以它们默认是 0 而不是随机值。\n\n**理解它的意义：** 解释了全局变量为什么有确定初值、为什么 C 程序不是一上电就直接进 main；也能看懂链接脚本里 .data/.bss 的布局和启动流程。",
-      "difficulty": 2,
-      "tags": [
-        "启动文件",
-        "data段",
-        "bss段"
-      ]
-    },
-    {
-      "id": "isr-005",
-      "category": "C语言",
-      "type": "single",
-      "question": "把一个函数或全局变量声明为 `static`，从「链接/可见性」角度，它的作用是？",
+      "question": "在 GCC / Keil（ARMCC/ARMCLANG）链接多个 `.o` 目标文件时，关于强符号（普通定义的函数/已初始化全局变量）与弱符号（`__attribute__((weak))` / `__weak`）的链接决议规则，下列说法正确的是？",
       "options": [
         {
           "key": "A",
-          "text": "延长变量的初始化所需的时间长度"
+          "text": "同时存在一个强符号和一个同名弱符号时，链接器直接报重定义错误并中止构建"
         },
         {
           "key": "B",
-          "text": "限制作用域在本文件，对外不可见，避免冲突"
+          "text": "同时存在一个强符号和一个同名弱符号时，链接器优先选用强符号并静默忽略弱符号"
         },
         {
           "key": "C",
-          "text": "让变量放进 Flash 中，只能读不能写"
+          "text": "同时存在两个同名强符号函数时，链接器会自动选择代码体积更小的那个函数"
         },
         {
           "key": "D",
-          "text": "让函数能够被多个文件重复地定义"
+          "text": "弱符号函数不会被编进目标文件，只有在主程序显式用 `extern __weak` 调用时才会生成指令"
         }
       ],
       "answer": "B",
-      "explanation": "**static 有两层含义，这里讲文件作用域。** 顶层（函数外）的 static 给符号「内部链接」属性：它只在本编译单元（.c 文件）可见，别的文件即使 extern 也访问不到，也不会和别的文件里同名符号冲突。\n\n**工程价值：** 模块内部的辅助函数、私有变量用 static 藏起来，对外只暴露必要接口，是 C 里实现封装、减少命名污染的主要手段。\n\n（static 用在局部变量上则是另一层：延长生命周期、只初始化一次，注意区分。）",
-      "difficulty": 1,
-      "tags": [
-        "static",
-        "文件作用域",
-        "封装"
-      ]
+      "explanation": "弱符号机制是 STM32 HAL 库与启动文件（`startup_stm32f407xx.s` 里的所有 `Default_Handler` 中断服务函数）能够让你“按需覆写、不写也不报错”的核心支撑：链接器遇到**同名一强一弱**时，无条件采用你写的强符号，把库里默认空的弱符号替换掉；遇到**两个同名强符号**则必须报 `multiple definition` 错误；若只有弱符号没有强符号，就兜底使用弱符号。\n\nA 和 C 把规则完全记反；D 错在弱符号在编译期照样会生成正常函数指令，只是符号表属性标成了 `WEAK`。"
     },
     {
-      "id": "arch-001",
-      "category": "单片机",
+      "id": "v2-c-wek-2",
+      "category": "C语言核心",
       "type": "single",
-      "question": "单片机（MCU）和通用微处理器/CPU 最本质的区别是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "MCU 把内核 RAM Flash 外设集成在一颗芯片"
-        },
-        {
-          "key": "B",
-          "text": "MCU 只能做数学运算，不能控制任何的外设"
-        },
-        {
-          "key": "C",
-          "text": "MCU 内部没有 CPU，靠逻辑门直接工作"
-        },
-        {
-          "key": "D",
-          "text": "MCU 必须外接内存和所有外设才能够正常运行"
-        }
+      "difficulty": 2,
+      "tags": [
+        "弱符号",
+        "HAL回调",
+        "SPI",
+        "DMA",
+        "排错"
       ],
-      "answer": "A",
-      "explanation": "**通用 CPU 只是一颗「运算核心」**，要配外部内存、硬盘、各种接口芯片才能组成系统；而 MCU（Microcontroller Unit，微控制器）走「片上系统」思路，把内核、程序 Flash、数据 SRAM、时钟复位、GPIO/UART/SPI/I2C/定时器/ADC 等都集成进同一颗芯片。\n\n**为什么嵌入式爱用它：** 体积小、成本低、功耗低、可靠性高，一颗芯片加晶振（有的连晶振都内置）和电源就能跑控制程序，这正是 STM32 这类芯片的形态。",
-      "difficulty": 1,
-      "tags": [
-        "MCU",
-        "架构",
-        "片上集成"
-      ]
-    },
-    {
-      "id": "arch-002",
-      "category": "单片机",
-      "type": "single",
-      "question": "STM32（Cortex-M）在取指令和读数据上采用的结构特点是？",
+      "question": "在 STM32F407 天气时钟中，你为 SPI2+DMA1 刷屏写了一个完成回调函数来释放二值信号量，却不小心把名字拼成了 `void HAL_SPI_TxCompleteCallback(SPI_HandleTypeDef *hspi)`（HAL 库真名为 `HAL_SPI_TxCpltCallback`）。编译下载过程零错误零警告，但显示任务永远卡死在等待信号量上。最根本的原因是？",
       "options": [
         {
           "key": "A",
-          "text": "指令和数据共用同一个寄存器存放"
+          "text": "拼错名字的函数被链接器自动降级为弱符号，在运行期会被 FreeRTOS 调度器跳过执行"
         },
         {
           "key": "B",
-          "text": "哈佛结构，指令和数据有独立总线，可同时访问"
+          "text": "HAL 原生回调是 `__weak` 空实现，拼错名未覆盖弱符号，DMA 中断实际执行了空函数"
         },
         {
           "key": "C",
-          "text": "冯诺依曼结构，指令和数据共用一条总线"
+          "text": "DMA 中断上下文严格禁止释放 FreeRTOS 二值信号量，因此无论是否拼对都会永久死锁"
         },
         {
           "key": "D",
-          "text": "无总线结构，靠无线方式传输指令数据"
+          "text": "编译器检测到回调名不符合 HAL 规范，自动禁用了 SPI2 的 DMA 传输完成中断使能位"
         }
       ],
       "answer": "B",
-      "explanation": "**冯诺依曼结构**指令和数据共用一条总线、同一存储空间，取指和访存要排队；**哈佛结构**给指令和数据配独立总线，Cortex-M 经 ICode/DCode 总线可同时取指令和读数据，配合流水线提高效率。\n\n**实际细节：** Cortex-M 对程序员呈现统一的 4GB 地址空间（指令、数据、外设都在里面），但内核内部总线是哈佛式的，属于「物理哈佛、逻辑统一编址」。\n\n理解这点有助于看懂参考手册里 ICode、DCode、AHB、APB 几条总线的分工。",
-      "difficulty": 2,
-      "tags": [
-        "哈佛结构",
-        "总线",
-        "Cortex-M"
-      ]
+      "explanation": "这是用 STM32 HAL 库或写中断服务函数（比如把 `TIM2_IRQHandler` 拼成 `TIM2_IRQHander`）时最气人的无声陷阱：因为 HAL 库已经提供了一个 `__weak void HAL_SPI_TxCpltCallback(...) {}` 空函数兜底，当你把名字拼错一个字母时，你的函数只是个没人调用的孤儿强符号，链接器一点都不会报 `undefined reference`，而是乖乖把 DMA 中断挂到了那个空的弱回调上！结果信号量永远没人 `xSemaphoreGiveFromISR()`，显示任务无限期阻塞。排查这类问题最直接的一招就是打开 `.map` 文件搜一下目标回调名，一眼就能看清它到底链接到了你自己的 `.o` 还是 `stm32f4xx_hal_spi.o`。\n\nD 和 A 纯属虚构；C 错在中断里调用 `xSemaphoreGiveFromISR` 正是你简历里实现零轮询刷屏的标准做法。"
     },
     {
-      "id": "arch-003",
-      "category": "单片机",
+      "id": "v2-c-wek-3",
+      "category": "C语言核心",
       "type": "single",
-      "question": "「存储器映射 I/O（Memory-Mapped I/O）」指的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "外设寄存器占用固定地址，用普通访存指令操作"
-        },
-        {
-          "key": "B",
-          "text": "外设要用一套独立于内存的专用指令来访问"
-        },
-        {
-          "key": "C",
-          "text": "把内存当作一个输出设备来进行使用"
-        },
-        {
-          "key": "D",
-          "text": "外设数据会自动映射到 Flash 里保存"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**Cortex-M 用统一编址。** 整个 4GB 地址空间被划分成代码区、SRAM 区、外设区、系统区等；每个外设的寄存器都占用外设区里的一个固定地址。\n\n**好处：** 不需要专门的 I/O 指令，对一个地址做读写，就等于读写对应外设寄存器。比如往某个 UART 数据寄存器地址写一个字节，就启动了发送。\n\n**这也是 C 能直接操作硬件的基础：** 用指针指向那个地址（`*(volatile uint32_t*)0x40000000`），配合结构体按地址排列，就有了 CMSIS 里 `USART1->DR` 这种写法。",
-      "difficulty": 2,
-      "tags": [
-        "存储器映射",
-        "内存映射IO",
-        "寄存器"
-      ]
-    },
-    {
-      "id": "arch-004",
-      "category": "单片机",
-      "type": "single",
-      "question": "STM32 外设寄存器大多是 32 位，关于它的含义，下列说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "32 位指寄存器有 32 个物理的引脚"
-        },
-        {
-          "key": "B",
-          "text": "寄存器必须一次写满 32 位，不能只改一位"
-        },
-        {
-          "key": "C",
-          "text": "一个地址对应 32 bit，各 bit 组控制功能"
-        },
-        {
-          "key": "D",
-          "text": "一个寄存器只能存一个数据，不能按位去控制"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**寄存器是按位组织的控制单元。** 一个 32 位寄存器里，可能 bit0 是使能、bit[2:1] 是模式选择、bit5 是中断标志，剩余位保留。所以配置外设本质上就是操作这些 bit，这也是为什么要用位运算精确改某一位而不影响其他位。\n\n**访问宽度：** 多数 32 位寄存器支持 32 位访问，部分也支持 16/8 位，手册会标注；保留位要按手册要求写 0，不能随意填。\n\n读懂「寄存器位表」是看数据手册、写底层驱动的核心技能。",
-      "difficulty": 1,
-      "tags": [
-        "寄存器",
-        "32位",
-        "位域"
-      ]
-    },
-    {
-      "id": "arch-005",
-      "category": "单片机",
-      "type": "single",
-      "question": "时钟周期（clock cycle）的准确含义是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "CPU 访问一次硬盘所需要的时间"
-        },
-        {
-          "key": "B",
-          "text": "完成一次函数调用所需要的时间"
-        },
-        {
-          "key": "C",
-          "text": "执行完一条指令所需要的时间"
-        },
-        {
-          "key": "D",
-          "text": "时钟一个完整振荡的时间，等于频率的倒数"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**时钟是周期性方波。** 若主频 72 MHz，每秒 7200 万个周期，一个时钟周期就是 \\(1/72\\text{MHz} \\approx 13.9\\text{ns}\\)。数字电路里的触发器在时钟沿动作，所以一切动作都以时钟周期为基本节拍。\n\n**几个周期概念的关系：**\n\n- 时钟周期：最小单位；\n- 机器周期（老 8051 概念）：完成一个基本操作要的若干时钟周期；\n- 指令周期：执行一条指令要的若干时钟周期。\n\nCortex-M 是 RISC，多数简单指令 1 个时钟周期即可完成。",
-      "difficulty": 1,
-      "tags": [
-        "时钟周期",
-        "时序",
-        "频率"
-      ]
-    },
-    {
-      "id": "arch-006",
-      "category": "单片机",
-      "type": "single",
-      "question": "为什么说 STM32（Cortex-M）没有固定不变的「机器周期」，衡量速度用 MIPS/MHz？",
-      "options": [
-        {
-          "key": "A",
-          "text": "机器周期由外接的晶振决定且保持着恒定"
-        },
-        {
-          "key": "B",
-          "text": "Cortex-M 没有时钟，无法计算周期"
-        },
-        {
-          "key": "C",
-          "text": "所有指令都精确地等于 12 个时钟周期"
-        },
-        {
-          "key": "D",
-          "text": "RISC 流水线指令多 1 周期，访存分支多周期"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**老 8051 是 CISC**，固定「12 个时钟周期 = 1 机器周期」；Cortex-M 是 RISC + 流水线，简单指令（MOV、ADD）平均约 1 周期，但访问内存、跳转、乘法等要多个周期，Flash 等待状态、总线竞争也会影响，所以不存在统一机器周期。\n\n**MIPS/MHz 表示平均效率。** Cortex-M3 约 1.25 MIPS/MHz，即每 MHz 主频平均每秒执行约 125 万条指令，72 MHz 下约 90 MIPS，这是工程上的平均估算，不是每条指令的精确周期。",
-      "difficulty": 2,
-      "tags": [
-        "机器周期",
-        "MIPS",
-        "流水线",
-        "RISC"
-      ]
-    },
-    {
-      "id": "arch-007",
-      "category": "单片机",
-      "type": "single",
-      "question": "STM32 内部 AHB 和 APB 总线的分工，下列说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "AHB 高速接内核 DMA，APB 桥接低速外设"
-        },
-        {
-          "key": "B",
-          "text": "AHB 和 APB 是两根普通的 GPIO"
-        },
-        {
-          "key": "C",
-          "text": "APB 比 AHB 更快，专门用来接 CPU"
-        },
-        {
-          "key": "D",
-          "text": "所有外设都直接接在内核上，不经过总线"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**总线按速度分层。** AHB（Advanced High-performance Bus）连接内核、DMA、高速模块；APB（Advanced Peripheral Bus）经总线桥接 UART、I2C、定时器等外设，降低功耗和复杂度。\n\n**以 STM32F1 为例：** APB2 最高 72 MHz，接高速 GPIO、USART1、ADC 等；APB1 最高 36 MHz，接 USART2/3、I2C、通用定时器等。\n\n**实用意义：** 配置外设时钟、波特率、定时器时要知道它挂在哪条总线、当前 PCLK 频率是多少，因为分频计算都基于对应总线时钟。",
-      "difficulty": 2,
-      "tags": [
-        "AHB",
-        "APB",
-        "总线",
-        "时钟"
-      ]
-    },
-    {
-      "id": "arch-008",
-      "category": "单片机",
-      "type": "single",
-      "question": "关于 ARM Cortex-M 内核和 ST 等芯片厂商的关系，下列说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "ARM 设计并授权内核，厂商加外设存储做成芯片"
-        },
-        {
-          "key": "B",
-          "text": "厂商只能更换外壳，不能修改任何硬件的设计"
-        },
-        {
-          "key": "C",
-          "text": "它的 CPU 是 ST 自研，与 ARM 无关"
-        },
-        {
-          "key": "D",
-          "text": "ARM 直接生产并销售 STM32 的芯片"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**ARM 是 IP 授权公司**，自己基本不造芯片，设计 Cortex-M 内核授权给 ST、NXP、GD 等厂商；厂商在内核基础上添加自己的外设、存储、时钟和封装，形成 STM32、LPC、GD32 等具体产品。\n\n**CMSIS（Cortex Microcontroller Software Interface Standard）**由 ARM 定义，统一了内核寄存器、启动、数据类型等抽象，所以不同厂商的 Cortex-M 代码在内核层能通用，外设层再用各自 HAL/LL。\n\n这解释了为什么同是 Cortex-M3，STM32 和 GD32 内核相似但外设细节有差异。",
-      "difficulty": 2,
-      "tags": [
-        "ARM",
-        "Cortex-M",
-        "CMSIS",
-        "授权"
-      ]
-    },
-    {
-      "id": "clk-001",
-      "category": "单片机",
-      "type": "single",
-      "question": "数字 MCU 为什么必须有时钟才能运行程序？",
-      "options": [
-        {
-          "key": "A",
-          "text": "时钟负责给芯片提供工作的电源"
-        },
-        {
-          "key": "B",
-          "text": "时钟只用来计时，没有它 CPU 照样运行"
-        },
-        {
-          "key": "C",
-          "text": "时钟用来把程序下载到 Flash 里"
-        },
-        {
-          "key": "D",
-          "text": "触发器靠时钟沿同步更新，提供统一的节拍"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**数字电路由大量触发器组成**，它们只在时钟上升沿采样输入、更新输出。时钟把所有动作拍打成离散节拍：第 1 拍取指令、第 2 拍译码、第 3 拍执行写回，靠统一时钟保证前后级不混乱。\n\n**没有时钟会怎样：** 触发器不翻转，流水线不推进，CPU 停在原地，程序无法执行。\n\n**延伸：** 正因为一切动作绑定时钟沿，降低主频能减少单位时间翻转次数从而降低功耗；低功耗模式也常通过停掉部分时钟实现。",
-      "difficulty": 1,
-      "tags": [
-        "时钟",
-        "触发器",
-        "同步"
-      ]
-    },
-    {
-      "id": "clk-002",
-      "category": "单片机",
-      "type": "single",
-      "question": "STM32 的 HSI、HSE、LSI、LSE 四类时钟源，区别正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "内部时钟的精度肯定会高于外部的晶振的"
-        },
-        {
-          "key": "B",
-          "text": "H/L 表高低速，I/E 表内外时钟源"
-        },
-        {
-          "key": "C",
-          "text": "LSE 主要是用来驱动 CPU 的主运算"
-        },
-        {
-          "key": "D",
-          "text": "四个都是外部晶振，只是各自的频率不相同"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**命名规律：** 首字母 H/L 表示高速/低速，第二字母 I/E 表示内部/外部。\n\n- **HSI**：内部高速 RC（如 8/16 MHz），上电即可用、无需外部元件，但精度一般；\n- **HSE**：外部高速晶振，精度高，主时钟常用；\n- **LSI**：内部低速 RC（约 40 kHz），主要喂独立看门狗；\n- **LSE**：外部 32.768 kHz 晶振，精度高，驱动 RTC 实时时钟。\n\n**为什么 32.768 kHz？** 它是 \\(2^{15}\\)，方便二进制分频精确得到 1 秒。",
-      "difficulty": 1,
-      "tags": [
-        "时钟源",
-        "HSI",
-        "HSE",
-        "晶振"
-      ]
-    },
-    {
-      "id": "clk-003",
-      "category": "单片机",
-      "type": "single",
-      "question": "PLL（锁相环）在 STM32 时钟系统里的作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "把高频时钟降频到零，用来关机"
-        },
-        {
-          "key": "B",
-          "text": "给 RTC 提供精确的 1 秒基准"
-        },
-        {
-          "key": "C",
-          "text": "作为一个独立的通信外设使用"
-        },
-        {
-          "key": "D",
-          "text": "把较低的输入频率倍频成更高的系统时钟"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么不直接用高频率晶振？** 晶振频率越高，对工艺、布线、成本和稳定性要求越高，而常用的 8 MHz 晶振便宜、易起振。PLL 通过锁相环把输入频率按倍数放大（如 8 MHz × 9 = 72 MHz），就能用低频晶振得到高主频。\n\n**使用注意：** 配置时要先选 PLL 时钟源和倍频系数，再等待 PLL 锁定（PLLRDY 标志）后才能切换 SYSCLK 到 PLL；切换过程中不能把正在用的时钟源直接关掉。",
-      "difficulty": 2,
-      "tags": [
-        "PLL",
-        "倍频",
-        "时钟树"
-      ]
-    },
-    {
-      "id": "clk-004",
-      "category": "单片机",
-      "type": "single",
-      "question": "STM32「时钟树」用一个时钟源经多级分频分别供给内核和各外设，这样设计的主要目的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "用来增加该芯片的引脚数量的设计方式"
-        },
-        {
-          "key": "B",
-          "text": "强制所有模块都跑同一频率，简化设计"
-        },
-        {
-          "key": "C",
-          "text": "让不同模块工作在合适频率，兼顾性能与功耗"
-        },
-        {
-          "key": "D",
-          "text": "主要负责给各个模块供电，与频率无关"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**一个 SYSCLK 经 AHB、APB1、APB2 预分频器**产生 HCLK、PCLK1、PCLK2，再分别送给内核和外设。高速模块用高时钟保证性能，低速模块用低时钟降低功耗和电磁干扰，且 APB1 等总线有最高频率限制，必须分频满足。\n\n**关键工程习惯：** 每个外设有独立的时钟使能位，不用时关闭以省电；这也带来一个常见坑——忘记开外设时钟，外设寄存器读写无效，是新手排查的高频问题。",
-      "difficulty": 2,
-      "tags": [
-        "时钟树",
-        "分频",
-        "功耗"
-      ]
-    },
-    {
-      "id": "clk-005",
-      "category": "单片机",
-      "type": "single",
-      "question": "STM32 上电后，某个外设默认时钟是关闭的。若没在 RCC 里使能它的时钟就直接配置寄存器，会发生？",
-      "options": [
-        {
-          "key": "A",
-          "text": "芯片自动检测到错误并触发重新启动"
-        },
-        {
-          "key": "B",
-          "text": "写入看似执行但外设不工作，寄存器读不到正确值"
-        },
-        {
-          "key": "C",
-          "text": "时钟会被外设自动打开，不需要关心"
-        },
-        {
-          "key": "D",
-          "text": "数据会写进 Flash 永久保存"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**STM32 为省电，复位后绝大多数外设时钟禁用。** 数字外设的寄存器和状态机靠时钟驱动，没有时钟，写进去的配置不会被采样、工作逻辑不运行，通常表现为外设完全无反应。\n\n**正确顺序：** 先在 RCC（Reset and Clock Control）里使能对应外设（以及 GPIO/复用功能）时钟，等待就绪，再配置它的寄存器。\n\n这是写裸机/LL 驱动的第一步，HAL 的初始化函数内部通常已帮你开时钟，用 HAL 时不明显，自己写寄存器时必须记得。",
-      "difficulty": 1,
-      "tags": [
-        "RCC",
-        "外设时钟",
-        "使能"
-      ]
-    },
-    {
-      "id": "clk-006",
-      "category": "单片机",
-      "type": "single",
-      "question": "关于上电复位和 Boot 启动模式，下列说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "系统存储器里面存放着用户自己编写的主程序"
-        },
-        {
-          "key": "B",
-          "text": "Boot 引脚来决定程序的运行最终频率"
-        },
-        {
-          "key": "C",
-          "text": "上电后无需复位，就直接从任意的地址执行"
-        },
-        {
-          "key": "D",
-          "text": "POR 先复位系统，Boot 引脚决定从哪里启动"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**上电时序：** 电源电压上升到阈值后，POR/PDR（上电/掉电复位）把内核和外设复位到已知状态，SP、PC 从向量表初始位置取指。\n\n**Boot 模式由 BOOT0/BOOT1 引脚决定：**\n\n- 主 Flash：正常运行用户程序；\n- 系统存储器：ST 出厂内置的 Bootloader，支持串口/USB 等 ISP 下载；\n- 内置 SRAM：调试等特殊用途。\n\n**注意：** 系统存储器是出厂固化的，用户不能改；正常产品把 Boot 配成从主 Flash 启动。",
-      "difficulty": 2,
-      "tags": [
-        "POR",
-        "复位",
-        "Boot",
-        "启动模式"
-      ]
-    },
-    {
-      "id": "nvic-001",
-      "category": "单片机",
-      "type": "single",
-      "question": "相比 CPU 不断轮询外设状态，中断方式的主要优势是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "中断能够让 CPU 的主频变高"
-        },
-        {
-          "key": "B",
-          "text": "中断只能用于定时器，不能用于串口"
-        },
-        {
-          "key": "C",
-          "text": "事件发生时硬件主动通知，实时性好且可休眠"
-        },
-        {
-          "key": "D",
-          "text": "轮询完全不消耗 CPU，比中断更高效"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**轮询（polling）**让 CPU 反复读状态位，事件没发生也一直占着 CPU，响应还受循环周期影响；**中断（interrupt）**由硬件在事件发生时自动跳转 ISR，平时 CPU 执行主任务或进入低功耗，响应及时、效率高。\n\n**取舍：** 简单、超高速、事件极密集的场景，轮询反而更简单、避免中断开销；大多数异步事件（收串口、按键、定时到）用中断。\n\n实际工程常混合使用，按实时性和成本选择。",
-      "difficulty": 1,
-      "tags": [
-        "中断",
-        "轮询",
-        "实时性"
-      ]
-    },
-    {
-      "id": "nvic-002",
-      "category": "单片机",
-      "type": "single",
-      "question": "中断向量表（vector table）的作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "用来保存中断处理过程中的临时的变量"
-        },
-        {
-          "key": "B",
-          "text": "作为一段用户的数据的缓存来进行使用"
-        },
-        {
-          "key": "C",
-          "text": "按中断号存放各 ISR 入口地址，硬件自动跳转"
-        },
-        {
-          "key": "D",
-          "text": "主要用来存放所有的中断的优先级数值"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**向量表是一张「入口地址表」**，通常位于 Flash 起始地址，第 0、1 项是初始 SP 和复位入口，之后每个异常/中断号对应一个 ISR 地址。中断触发时，硬件根据中断号在表里取地址，自动跳转，无需软件判断是哪个中断。\n\n**VTOR（向量表偏移寄存器）**可以重定位向量表，比如用 Bootloader 跳转到 App 时，要把 VTOR 指向 App 的向量表。\n\n启动文件里那张 `__Vectors` 就是它。",
-      "difficulty": 2,
-      "tags": [
-        "向量表",
-        "VTOR",
-        "ISR"
-      ]
-    },
-    {
-      "id": "nvic-003",
-      "category": "单片机",
-      "type": "single",
-      "question": "NVIC（嵌套向量中断控制器）负责的功能不包括下列哪一项？",
-      "options": [
-        {
-          "key": "A",
-          "text": "执行具体的浮点运算任务"
-        },
-        {
-          "key": "B",
-          "text": "中断优先级仲裁与嵌套管理"
-        },
-        {
-          "key": "C",
-          "text": "中断的使能禁能与挂起清除"
-        },
-        {
-          "key": "D",
-          "text": "中断进入时自动保存现场"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**NVIC 是 Cortex-M 内核里管中断的模块**，负责中断使能、挂起状态、优先级编码、中断嵌套和自动向量跳转；进入中断时还配合硬件自动把 R0-R3、R12、LR、PC、xPSR 压栈，缩短中断延迟。\n\n**浮点运算由 FPU 或软件库完成**，与 NVIC 无关。\n\n常用 CMSIS 接口如 `NVIC_EnableIRQ`、`NVIC_SetPriority`、`NVIC_ClearPendingIRQ` 操作的就是它。",
-      "difficulty": 2,
-      "tags": [
-        "NVIC",
-        "中断管理",
-        "嵌套"
-      ]
-    },
-    {
-      "id": "nvic-004",
-      "category": "单片机",
-      "type": "single",
-      "question": "抢占优先级和子（响应）优先级的区别，正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "高抢占可打断低抢占形成嵌套，子优先级不能打断"
-        },
-        {
-          "key": "B",
-          "text": "子优先级高的能够打断抢占优先级低的"
-        },
-        {
-          "key": "C",
-          "text": "两者都能够形成嵌套，没有任何的区别"
-        },
-        {
-          "key": "D",
-          "text": "因为优先级的数字越大则级别就越高"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**抢占优先级决定「能不能打断」。** 只有抢占优先级更高的中断，才能在另一个中断执行时抢占它，形成嵌套。\n\n**子优先级决定「同抢占时谁先」。** 当两个中断抢占级相同、同时挂起，子优先级高（数字小）的先响应；但它不能打断已经在执行的同抢占级中断。\n\n**规则：** 编号数字越小优先级越高；若抢占和子优先级都相同，则按中断号顺序响应。",
-      "difficulty": 2,
-      "tags": [
-        "抢占优先级",
-        "子优先级",
-        "嵌套"
-      ]
-    },
-    {
-      "id": "nvic-005",
-      "category": "单片机",
-      "type": "single",
-      "question": "STM32 中断优先级实际只用每个 8 位字段的高 4 位，「优先级分组」决定的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "主要用来决定向量表所在的物理地址"
-        },
-        {
-          "key": "B",
-          "text": "决定有效 bit 如何分配给抢占和子优先级"
-        },
-        {
-          "key": "C",
-          "text": "主要用来决定各个外设的时钟频率"
-        },
-        {
-          "key": "D",
-          "text": "主要用来决定芯片支持的中断总数量"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**Cortex-M 优先级寄存器虽 8 位，STM32 实现高 4 位**，共 16 个优先级等级。分组（如 NVIC_PriorityGroup_2）把这 4 位拆成抢占位数和子优先级位数：分组2 是 2 位抢占（4 级）+ 2 位子（4 级）。\n\n**重要纪律：** 一个工程里通常只在初始化时设置一次分组并保持统一，中途改分组会让优先级含义混乱。\n\n设置具体中断时，抢占和子优先级都要落在分组允许的范围内。",
       "difficulty": 3,
       "tags": [
-        "优先级分组",
-        "NVIC",
-        "4位"
-      ]
-    },
-    {
-      "id": "nvic-006",
-      "category": "单片机",
-      "type": "multiple",
-      "question": "关于 Cortex-M 的中断延迟、尾链（tail-chaining）和晚到（late-arriving），下列说法正确的有？",
+        "弱符号",
+        "静态库",
+        "链接器",
+        "归档"
+      ],
+      "question": "某项目把板级覆写的 `HAL_MspInit()`（强符号）和几个未直接被 `main.c` 调用的模块一起打包进了静态库 `libbsp.a`。链接完成后却发现程序执行的依然是 HAL 库里的 `__weak HAL_MspInit()` 空函数。最可能的原因及修法是？",
       "options": [
         {
           "key": "A",
-          "text": "中断延迟含自动压栈开销，到 ISR 首条指令"
+          "text": "静态库按需提取：符号已被弱符号满足时不拉取 `.a` 中 `.o`，须用 `--whole-archive`"
         },
         {
           "key": "B",
-          "text": "尾链省去弹栈再压栈，直接进入下一 ISR"
+          "text": "只要把 `libbsp.a` 挪到链接命令行的最末尾，`ld` 就会自动用库内函数覆盖前面的弱符号"
         },
         {
           "key": "C",
-          "text": "这些机制会显著增加中断延迟，应避免"
+          "text": "静态库里的所有函数在打包时都会被 `ar` 工具强制转为弱符号，链接期无法覆写其他符号"
         },
         {
           "key": "D",
-          "text": "晚到复用已压栈，直接服务更高优先级中断"
+          "text": "静态库 `.a` 不能存放任何强符号函数，所有强符号覆写必须写成 `.so` 动态库才能生效"
+        }
+      ],
+      "answer": "A",
+      "explanation": "这道题直接把普通开发者和真正懂 GNU ld/Keil 链接机制的嵌入式工程师拉开差距：直接传给链接器的 `.o` 文件会**全部**参与链接，所以其中的强符号一定能干掉弱符号；但静态库 `.a` 本质只是 `.o` 的集合包，链接器只在**当前还存在未解析（Undefined）符号**时，才去 `.a` 里把定义该符号的那个 `.o` 提取出来！如果 `HAL_MspInit` 在前面已经被 HAL 库里的 `__weak` 定义满足了（不再是 Undefined），链接器扫到 `libbsp.a` 时压根不会把只含 `HAL_MspInit` 的那个 `.o` 拉进最终镜像！工程修法：要么不把覆写回调打进普通静态库（直接以 `.o` 参与链接），要么对该库加链接参数 `-Wl,--whole-archive libbsp.a -Wl,--no-whole-archive`。\n\nD 和 C 违背基本工具链事实；B 恰恰说反，放在最末尾如果前面已经被弱符号满足，同样不会被拉取。"
+    },
+    {
+      "id": "v2-c-pre-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "预编译",
+        "字符串化",
+        "宏展开",
+        "代码推演"
+      ],
+      "question": "在固件版本号拼接代码中定义了如下宏，运行 `printf(\"%s %s\", STR(VER), XSTR(VER));` 的输出结果是？\n```c\n#define VER 104\n#define STR(x)  #x\n#define XSTR(x) STR(x)\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "`VER 104`"
+        },
+        {
+          "key": "B",
+          "text": "`104 VER`"
+        },
+        {
+          "key": "C",
+          "text": "`104 104`"
+        },
+        {
+          "key": "D",
+          "text": "`VER VER`"
+        }
+      ],
+      "answer": "A",
+      "explanation": "记住 C 预处理器一条铁律：**遇到 `#`（字符串化）或 `##`（记号拼接）的宏形参，预处理器不会先对实参做二次宏展开，而是直接按字面名处理**！因此 `STR(VER)` 直接把字面记号 `VER` 变成字符串 `\"VER\"`。而 `XSTR(VER)` 的替换体 `STR(x)` 中没有 `#` 或 `##`，所以预处理器先展开实参 `VER → 104`，再调用 `STR(104)` 得到 `\"104\"`。写嵌入式日志宏打印行号 `XSTR(__LINE__)` 或把芯片型号宏拼进引脚寄存器名时，双层间接宏是必用套路。"
+    },
+    {
+      "id": "v2-c-pre-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "条件编译",
+        "ifdef",
+        "宏拼接",
+        "代码推演"
+      ],
+      "question": "工程配置文件 `config.h` 中写了 `#define ENABLE_LOG 0`。在另一处代码里分别写了以下两段条件编译，哪几段会被编译进最终固件？\n```c\n#ifdef ENABLE_LOG\n    log_a();\n#endif\n\n#if ENABLE_LOG\n    log_b();\n#endif\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "仅 `log_a()` 会被编译，`log_b()` 不会，因为 `#ifdef` 只检查宏是否定义过而不看其真假值"
+        },
+        {
+          "key": "B",
+          "text": "`log_a()` 和 `log_b()` 都不会被编译，因为宏值明确为 `0`"
+        },
+        {
+          "key": "C",
+          "text": "仅 `log_b()` 会被编译，`log_a()` 不会，因为 `#ifdef` 要求宏值必须非零才算生效"
+        },
+        {
+          "key": "D",
+          "text": "`log_a()` 和 `log_b()` 都会被编译，因为 `0` 在预处理阶段按非空字符处理"
+        }
+      ],
+      "answer": "A",
+      "explanation": "这是项目裁剪功能模块（比如关闭串口调试日志、切换调试/发布版本）时最容易翻车的细节：`#ifdef MACRO` 等价于 `#if defined(MACRO)`，**只关心这个宏名存不存在，哪怕你把它定义成 `0`，它依然算“已定义”，条件为真！**所以 `log_a()` 被编译进去了，而 `#if ENABLE_LOG` 会计算表达式 `0` 的真假，为假跳过 `log_b()`。因此像 `FreeRTOSConfig.h` 里的 `configUSE_TIMERS 1/0` 一律采用 `0/1` 开关并配合 `#if (configUSE_TIMERS == 1)`，而绝不混用 `#ifdef`。"
+    },
+    {
+      "id": "v2-c-pre-3",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "error指令",
+        "条件编译",
+        "Bootloader",
+        "编译期防护"
+      ],
+      "question": "在你的 STM32F407 Bootloader 与 APP 共用协议头文件 `ota_cfg.h` 中，加入了下面预处理指令：\n```c\n#if (BOOT_SIZE_KB + APP_SIZE_KB) > 512\n#error \"Flash partition exceeds STM32F407VET6 512KB limit!\"\n#endif\n```\n这种写法相比在 `main()` 运行期用 `if` 打印串口报错，最核心的工程价值是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`#error` 在预处理阶段直接中止编译并报错，零代码体积开销，把配置错误拦截在烧录前"
+        },
+        {
+          "key": "B",
+          "text": "`#error` 可以在编译期自动计算 `sizeof(struct)` 的值，因此可以完全替代 `_Static_assert`"
+        },
+        {
+          "key": "C",
+          "text": "`#error` 仅发出一条编译警告，仍会继续生成 `.bin` 文件方便开发者调试分区大小"
+        },
+        {
+          "key": "D",
+          "text": "`#error` 会在单片机运行越界时自动触发系统软件复位，防止擦坏 Bootloader 扇区"
+        }
+      ],
+      "answer": "A",
+      "explanation": "嵌入式固件发布最怕“配置改错却正常编出 `.bin`，烧到板子上才变砖”。`#error` 是标准 C 预处理指令，一旦条件命中就在编译最前端直接硬中断构建并打印你写的清晰提示，既不占 1 字节 Flash/RAM，又绝对不会流出坏固件。\n\nD 和 C 错在 `#error` 是编译期硬错误（不会生成目标文件，更不是运行期复位）；B 是一个非常精准的边界陷阱——预处理器运行在编译器之前，**`#if` 根本不认识 `sizeof` 和 C 类型**！想在编译期校验结构体大小（比如保证协议帧头严格等于 16 字节），必须用 C11 的 `_Static_assert(sizeof(hdr_t) == 16, \"...\")`。"
+    },
+    {
+      "id": "v2-c-ub-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "未定义行为",
+        "有符号溢出",
+        "编译器优化",
+        "O2"
+      ],
+      "question": "某安全检查函数写成 `int check_overflow(int x) { return (x + 1) > x; }`，期望在 `x == INT_MAX` 时因溢出回绕返回 `0`。但在 GCC `-O2` 下查看反汇编，发现整个函数被优化成直接 `MOV r0, #1; BX lr`（恒返回 1）。最根本的原因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "ARM 硬件 ALU 在计算 `INT_MAX + 1` 时会自动饱和截断为 `INT_MAX`，不会回绕为负数"
+        },
+        {
+          "key": "B",
+          "text": "GCC `-O2` 存在严重代码生成缺陷，遇到有符号加法就必须加 `-O0` 关闭全部优化"
+        },
+        {
+          "key": "C",
+          "text": "`x + 1` 会自动提升为 64 位 `long long` 计算，因此数学上绝不会发生 32 位溢出"
+        },
+        {
+          "key": "D",
+          "text": "有符号整数溢出在 C 标准中属未定义行为，编译器据此假设合法程序绝不溢出，故恒判 `(x + 1) > x` 为真"
+        }
+      ],
+      "answer": "D",
+      "explanation": "理解未定义行为（UB）最核心的一句话：**UB 不是“按硬件补码自然回绕”，而是编译器被授予了“假设这件事永远不会发生”的尚方宝剑！** 因为在 C 标准里有符号溢出是 UB，GCC `-O2` 推理道：“既然合法程序里 `x + 1` 绝不溢出，那数学上 `x + 1 > x` 永远为真，直接返回常数 1 省掉加法和比较指令！” 正确的无 UB 溢出检查写法必须先减后比：`if (x > INT_MAX - 1)`，或者使用无符号整型算术（无符号溢出按模 `2^N` 回绕是标准严格定义的）。\n\nA 错在普通 ARM `ADD` 指令不饱和（饱和需专门 `QADD` 指令）；B 错在这是编译器完全合乎 ISO C 标准的合法优化；C 错在 `int + int` 结果仍是 `int`，不会升到 64 位。"
+    },
+    {
+      "id": "v2-c-ub-2",
+      "category": "C语言核心",
+      "type": "multiple",
+      "difficulty": 3,
+      "tags": [
+        "未定义行为",
+        "无符号回绕",
+        "有符号溢出",
+        "越界"
+      ],
+      "question": "下列 C 语言操作中，属于 ISO C 标准规定的未定义行为（UB）的有？（多选）",
+      "options": [
+        {
+          "key": "A",
+          "text": "`int *p = NULL; int v = *p;`（解引用空指针）"
+        },
+        {
+          "key": "B",
+          "text": "`int a[4] = {0}; a[4] = 1;`（数组越界写）"
+        },
+        {
+          "key": "C",
+          "text": "`uint32_t u = 0; u--;`（无符号整型下溢）"
+        },
+        {
+          "key": "D",
+          "text": "`int x = INT_MAX; x++;`（有符号整型溢出）"
         }
       ],
       "answer": [
@@ -7288,7636 +2351,6056 @@ window.QUESTION_DATA = {
         "B",
         "D"
       ],
-      "explanation": "**Cortex-M 为低中断延迟做了硬件优化。**\n\n- **中断延迟**：从中断被确认到 ISR 第一条指令，主要是自动压栈（约 12 周期）+ 取向量；\n- **尾链**：当前 ISR 退出时若还有 pending 中断，跳过「弹栈+重新压栈」，直接切到下一个 ISR，连续中断切换只需几周期；\n- **晚到**：压栈尚未完成时来了更高优先级中断，硬件复用已压好的栈，压完直接处理高优先级，不浪费已做工作。\n\n**D 说反了。** 它们正是为了降低、而不是增加延迟，是 Cortex-M 实时性的重要保障。",
+      "explanation": "把 C（无符号回绕）和 D（有符号溢出）放在一起考，是最能检验 C 语言功底的经典对比：ISO C 标准明确规定**无符号整型算术遵循模 `2^N` 运算**，所以 `uint32_t u = 0; u--;` 严格、确定地等于 `0xFFFFFFFFU`，**绝不是 UB**（我们在 STM32 的 SysTick 超时回绕判别里恰恰依赖这一标准保证）。而数组越界写（B）、有符号整型溢出（D）、解引用空指针（A）全部是标准的未定义行为。"
+    },
+    {
+      "id": "v2-c-ub-3",
+      "category": "C语言核心",
+      "type": "single",
       "difficulty": 3,
       "tags": [
-        "中断延迟",
-        "尾链",
-        "晚到"
-      ]
-    },
-    {
-      "id": "nvic-007",
-      "category": "单片机",
-      "type": "single",
-      "question": "外设中断处理结束后，若软件没有清除该外设的中断标志，会发生？",
-      "options": [
-        {
-          "key": "A",
-          "text": "NVIC 会自动把这个中断永久性地关闭"
-        },
-        {
-          "key": "B",
-          "text": "退出 ISR 后立刻又被触发，反复进入同一中断"
-        },
-        {
-          "key": "C",
-          "text": "程序会直接触发一次系统的复位的操作"
-        },
-        {
-          "key": "D",
-          "text": "标志会在固定的一段的时间之后自动清零"
-        }
+        "未定义行为",
+        "空指针",
+        "编译器优化",
+        "死代码消除"
       ],
-      "answer": "B",
-      "explanation": "**要分清两层标志。** 外设（如 UART、定时器）有自己的中断标志，NVIC 有 pending 位。读取/写数据可能自动清外设标志，也可能要手动写 0 清；只要外设标志还在，NVIC 的 pending 就会再次拉高，ISR 一退出马上重新进入，表现为卡在中断里。\n\n**正确做法：** 按手册规定的方式清标志（有的写 0、有的读 SR 再读 DR、有的写专门清零位），确保退出前中断条件已解除。\n\nHAL 回调通常在库内已处理标志，自己写寄存器时要特别留意。",
-      "difficulty": 2,
-      "tags": [
-        "中断标志",
-        "pending",
-        "ISR"
-      ]
-    },
-    {
-      "id": "gpio-001",
-      "category": "单片机",
-      "type": "single",
-      "question": "STM32 GPIO 的八种工作模式，下列分类正确的是？",
+      "question": "在解析传感器消息队列数据时写出下面代码，代码审查时资深工程师指出在 GCC `-O2` 下第 3 行的空指针保护会被编译器整行删除：\n```c\nvoid handle_msg(const sensor_msg_t *msg) {\n    uint8_t id = msg->id;      // 第 2 行\n    if (msg == NULL) return;   // 第 3 行\n    dispatch(id, msg);\n}\n```\n编译器敢删除 `if (msg == NULL)` 的底层逻辑依据是？",
       "options": [
         {
           "key": "A",
-          "text": "只有输入和输出这两种，没有复用功能"
+          "text": "`msg->id` 是 `uint8_t` 单字节读取，ARM 平台读地址 `0x00000000` 不会崩溃，故无需判空"
         },
         {
           "key": "B",
-          "text": "模拟模式属于数字输出的一种模式"
+          "text": "形参带 `const` 修饰时编译器默认保证调用者不可能传入 `NULL` 指针"
         },
         {
           "key": "C",
-          "text": "4 种输入加 4 种输出类，含复用推挽开漏"
+          "text": "只有把 `msg` 定义为全局指针时 `if (msg == NULL)` 才有效，局部形参判空会被 `-O2` 忽略"
         },
         {
           "key": "D",
-          "text": "8 种工作模式全部都是输出的一种模式"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**GPIO 模式由 MODER（方向）、OTYPER（推挽/开漏）、PUPDR（上下拉）等寄存器组合决定。**\n\n- 输入：浮空、上拉、下拉、模拟；\n- 输出：推挽、开漏；\n- 复用：推挽、开漏（信号来自外设）。\n\n复位后默认是浮空输入，引脚电平不确定，所以做输入按键时常配上拉/下拉，避免悬空误触发。",
-      "difficulty": 1,
-      "tags": [
-        "GPIO",
-        "工作模式",
-        "MODER"
-      ]
-    },
-    {
-      "id": "gpio-002",
-      "category": "单片机",
-      "type": "single",
-      "question": "推挽输出和开漏输出的区别，正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "两者完全相同，只是名字不同而已"
-        },
-        {
-          "key": "B",
-          "text": "推挽能主动输出高低电平，开漏靠外部上拉"
-        },
-        {
-          "key": "C",
-          "text": "推挽必须外接上拉电阻才能输出"
-        },
-        {
-          "key": "D",
-          "text": "开漏能直接输出强高电平，推挽不能"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**推挽（push-pull）：** 上管 PMOS 导通输出高、下管 NMOS 导通输出低，两个管子互补，能主动驱动两种电平，速度快、驱动强，普通数字输出用它。\n\n**开漏（open-drain）：** 只有 NMOS，导通时拉低，截止时引脚高阻，输出高电平必须靠内部或外部上拉电阻。\n\n**开漏的价值：** 多设备可挂同一根线「线与」（任一拉低即低），I2C 的 SDA/SCL 就用开漏；也适合电平转换。",
-      "difficulty": 2,
-      "tags": [
-        "推挽",
-        "开漏",
-        "上拉",
-        "I2C"
-      ]
-    },
-    {
-      "id": "gpio-003",
-      "category": "单片机",
-      "type": "single",
-      "question": "GPIO 做数字输入时，上拉、下拉和浮空的作用区别是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "浮空输入电平最稳定，应该优先使用"
-        },
-        {
-          "key": "B",
-          "text": "下拉把引脚接到电源的正极上"
-        },
-        {
-          "key": "C",
-          "text": "上拉会让引脚永远为 1，无法改变"
-        },
-        {
-          "key": "D",
-          "text": "上拉下拉给确定默认电平，浮空电平不确定"
+          "text": "第 2 行已解引用 `msg`，编译器按“不发生空指针 UB”推导出 `msg` 必非空，故将第 3 行判为死代码消除"
         }
       ],
       "answer": "D",
-      "explanation": "**输入要先保证「没动作时电平确定」。**\n\n- 上拉：电阻接 VDD，默认高，按键按下拉低；\n- 下拉：电阻接 GND，默认低，按键按下拉高；\n- 浮空：没有电阻，引脚悬空时电压随干扰漂移，可能乱跳。\n\n**工程习惯：** 按键常用上拉（或下拉）+ 软件消抖；外部电路已经明确驱动电平时，才用浮空。",
-      "difficulty": 1,
-      "tags": [
-        "上拉",
-        "下拉",
-        "浮空",
-        "输入"
-      ]
+      "explanation": "这是 Linux 内核历史上真实引发过提权漏洞（CVE-2009-1897）的经典 UB 连锁反应！在 STM32 上这个问题甚至更隐蔽：因为 STM32 的 `0x00000000` 地址通常映射到了 Flash 向量表（不是非法地址！），读 `msg->id` 当场竟然不会 HardFault，反而把向量表首字节读了出来；结果到了第 3 行，你以为能靠 `if (msg == NULL)` 拦住，但 GCC `-O2` 早就因为第 2 行的解引用推导“若代码合法则 `msg` 绝不可能为 `NULL`”，把第 3 行直接删得一干二净！铁律：**任何指针必须先判空，再解引用**，顺序一步都不能颠倒。\n\nB 和 C 纯属误解；A 恰恰点出了 STM32 上读地址 0 不立即崩溃的可怕之处，但这绝不是无需判空的理由，反而让 Bug 更隐蔽。"
     },
     {
-      "id": "gpio-004",
-      "category": "单片机",
+      "id": "v2-c-inl-1",
+      "category": "C语言核心",
       "type": "single",
-      "question": "GPIO 配置为模拟模式（analog）时，内部发生了什么，主要用于？",
+      "difficulty": 2,
+      "tags": [
+        "inline",
+        "宏定义",
+        "函数调用",
+        "编译器优化"
+      ],
+      "question": "在 STM32 底层驱动中，对比 `static inline` 内联函数与 `#define` 带参宏函数，下列说法最准确的是？",
       "options": [
         {
           "key": "A",
-          "text": "断开数字触发器，脚直连 ADC 采模拟电压"
+          "text": "`inline` 具备严格的类型检查且实参只求值一次，但是否真正展开最终由编译器综合权衡决定"
         },
         {
           "key": "B",
-          "text": "使得这个引脚输出模拟的音频的信号"
+          "text": "`#define` 宏函数在 `-O2` 下执行效率一定高于 `inline`，因为宏展开永远不消耗寄存器"
         },
         {
           "key": "C",
-          "text": "把这个引脚变成为另外的一个串口的"
+          "text": "`inline` 函数不能被调试器下断点单步跟踪，而 `#define` 宏函数支持逐行源码级断点调试"
         },
         {
           "key": "D",
-          "text": "增强数字的驱动能力，使得输出更快的"
+          "text": "`inline` 强制编译器必须原地展开代码，绝不会生成函数调用指令 `BL`"
         }
       ],
       "answer": "A",
-      "explanation": "**ADC 需要的是连续电压而不是 0/1。** 模拟模式下，数字输入触发器被禁用、上下拉关闭，避免数字部分引入额外电流和干扰，引脚直连 ADC 多路开关，把外部电压送进 ADC 转换。\n\n**注意：** 不用的引脚配成模拟模式还能降低功耗，是低功耗设计的常用手段。",
-      "difficulty": 2,
-      "tags": [
-        "模拟输入",
-        "ADC",
-        "GPIO"
-      ]
+      "explanation": "`inline` 只是给编译器的“强烈建议”而非死命令——如果函数体过大、包含递归或开启了 `-O0` 调试优化，编译器完全可以拒绝内联，照常生成普通函数调用。即便如此，在需要小函数零开销封装（如 `static inline uint16_t swap16(uint16_t v)` 或 CMSIS 里的 `__enable_irq()`）时，它比宏函数安全得多：有完整参数类型检查、实参只计算一次（无 `MAX(x++, y++)` 副作用），还能在调试时像普通函数一样查变量和打断点。\n\nD 把“建议”当成了强制；B 错在展开后两者机器码完全等价，并不存在宏更快；C 把两者的调试体验说反了。"
     },
     {
-      "id": "gpio-005",
-      "category": "单片机",
+      "id": "v2-c-inl-2",
+      "category": "C语言核心",
       "type": "single",
-      "question": "GPIO 的 BSRR 寄存器允许对 ODR 做「按位写」，相比直接读改写 ODR，它的好处是？",
+      "difficulty": 3,
+      "tags": [
+        "inline",
+        "static",
+        "头文件",
+        "C99",
+        "链接错误"
+      ],
+      "question": "在公共头文件 `ringbuf.h` 中写了一个辅助函数 `inline uint16_t rb_mask(uint16_t i) { return i & 0xFFU; }`（未加 `static`），结果在 `-O0` 调试编译时链接器报错 `undefined reference to 'rb_mask'`。最直接的根因与标准写法是？",
       "options": [
         {
           "key": "A",
-          "text": "一次设置全部 16 个端口为随机值"
+          "text": "头文件里禁止出现任何函数体，必须把 `inline` 函数放进 `.c` 再在 `.h` 用 `extern` 声明"
         },
         {
           "key": "B",
-          "text": "主要用来读取 ADC 的转换结果"
+          "text": "C99 裸 `inline` 不生成外部定义，未内联时找不到实体，头文件应写 `static inline`"
         },
         {
           "key": "C",
-          "text": "因为会让引脚的翻转速度变慢"
+          "text": "仅在 `-O2` 下才需要写 `static inline`，`-O0` 下删掉 `inline` 直接放头文件就不会报错"
         },
         {
           "key": "D",
-          "text": "一次写入原子地置位复位，不怕中断打断"
+          "text": "`rb_mask` 缺少 `volatile` 修饰导致编译器在 `-O0` 调试模式下把它当作空宏直接删除"
+        }
+      ],
+      "answer": "B",
+      "explanation": "这是 C99 `inline` 规则最著名的坑：不带 `static` 的 `inline` 定义被称为“内联定义”，编译器如果决定展开（如 `-O2`）就没事；一旦在 `-O0` 调试模式下选择不展开而生成 `BL rb_mask` 调用指令，它就指望别的某个 `.c` 里有一份 `extern inline` 外部实体——你没写，链接器立刻报 `undefined reference`！如果全盘删掉 `inline` 直接放头文件（C 项），多文件包含又会立刻报 `multiple definition`！唯一一劳永逸的嵌入式头文件标准写法就是 **`static inline`**（既有内部链接防多文件冲突，未内联时本 `.o` 也自带实体，绝不报未定义错）。\n\nA 错在放 `.c` 里就彻底失去了跨文件内联展开的意义；D 纯属杜撰。"
+    },
+    {
+      "id": "v2-c-enm-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "enum",
+        "宏定义",
+        "调试",
+        "状态机"
+      ],
+      "question": "在你的天气时钟 UI 三页状态机里，用 `enum` 定义页面编号相比用一组 `#define PAGE_xxx` 宏常量，下列哪项是 `enum` 独有的工程优势？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`enum` 可以定义浮点数和字符串常量，而 `#define` 只能定义整型常量"
+        },
+        {
+          "key": "B",
+          "text": "`enum` 变量在 RAM 中自动压缩为 1 比特存储，比 `#define` 搭配 `uint8_t` 节省 8 倍内存"
+        },
+        {
+          "key": "C",
+          "text": "`enum` 常量在编译期保留符号信息，Keil/GDB 调试时能直接显示枚举名而非裸数字，且支持 `switch` 漏项告警"
+        },
+        {
+          "key": "D",
+          "text": "`enum` 在运行期自动做越界拦截，给枚举变量赋非法整数值会直接触发编译失败"
+        }
+      ],
+      "answer": "C",
+      "explanation": "`#define` 在预处理阶段就被抹掉换成了冷冰冰的数字 `0, 1, 2`，调试器里只能看到 `cur_page = 2`，还得回头翻头文件查 2 是哪一页；而 `enum` 的名字保留到编译调试符号（DWARF）里，Keil Watch 窗口和 GDB 直接显示 `PAGE_SENSOR`！同时在 GCC/Clang 下开启 `-Wswitch`，如果你往 `enum` 新增了第 4 个页面却忘了在 `switch (page)` 里补分支，编译器直接给你弹告警防漏改。\n\nB 错在 C 变量最小寻址单位是 1 字节；C 刚好说反，`enum` 只能是整型常量，`#define` 啥都能替；D 错在 C 语言的 `enum` 类型检查较宽松，赋非法整数通常只给警告甚至不报错（C++ `enum class` 才严格拦截）。"
+    },
+    {
+      "id": "v2-c-enm-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "enum",
+        "sizeof",
+        "协议帧",
+        "跨平台"
+      ],
+      "question": "定义枚举如下：\n```c\ntypedef enum {\n    UI_CLOCK = 0,\n    UI_WEATHER = 2,\n    UI_SENSOR,\n    UI_MAX\n} ui_page_t;\n```\n关于 `UI_SENSOR`、`UI_MAX` 的值以及把 `ui_page_t` 直接作为 Bootloader 串口通信协议结构体字段的风险，正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "值为 3 和 4；`sizeof` 由编译器决定（可为 1B 或 4B），跨平台协议应改用 `uint8_t`"
+        },
+        {
+          "key": "B",
+          "text": "值为 3 和 4；`sizeof` 在任何 32 位平台上都固定为 1 字节，与 Python 上位机天然对齐"
+        },
+        {
+          "key": "C",
+          "text": "值为 1 和 2；`sizeof` 在 ISO C 中强制固定为 4 字节，可直接放入跨平台串口协议帧"
+        },
+        {
+          "key": "D",
+          "text": "枚举中间跳过 `1` 会直接导致编译报错，标准要求枚举成员必须从 0 开始严格连续递增"
+        }
+      ],
+      "answer": "A",
+      "explanation": "未显式赋值的枚举成员会在前一个成员基础上自动 `+1`，所以 `UI_SENSOR = 3`、`UI_MAX = 4`。真正容易在工程里踩大雷的是**把 `enum` 直接塞进板端与上位机的通信结构体**：ISO B 只规定枚举变量底层类型“足以容纳全部枚举值”，Keil ARMCC 默认按最小整型（这里仅占 **1 字节**），而 GCC 默认占 **4 字节**（加 `-fshort-enums` 又变 1 字节）！你用 Python 上位机给 STM32 Bootloader 发包时，如果固件结构体里混进了 `enum`，换个编译选项结构体总长度就变了，帧解析瞬间全错位。铁律：**协议帧结构体里一律用固定宽度整型 `uint8_t`/`uint16_t`/`uint32_t`**，只在业务代码变量里用 `enum`。\n\nC 和 B 都误以为 `sizeof(enum)` 是跨工具链固定值；D 错在枚举允许任意跳号甚至多个成员同值。"
+    },
+    {
+      "id": "v2-c-fam-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "柔性数组",
+        "C99",
+        "sizeof",
+        "结构体"
+      ],
+      "question": "在 C99 协议帧封装中定义了含柔性数组（Flexible Array Member）的结构体：\n```c\ntypedef struct {\n    uint16_t cmd;\n    uint16_t len;\n    uint8_t  payload[];\n} ota_pkt_t;\n```\n在 32 位平台下，关于 `ota_pkt_t` 的规则与 `sizeof(ota_pkt_t)`，下列说法正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`sizeof(ota_pkt_t)` 为 8 字节，因为 `payload[]` 隐式等价于一个 4 字节的 `uint8_t *` 指针"
+        },
+        {
+          "key": "B",
+          "text": "`sizeof(ota_pkt_t)` 为 4 字节，柔性数组不占结构体静态大小，且必须是结构体最后一个成员"
+        },
+        {
+          "key": "C",
+          "text": "结构体里可以只包含 `uint8_t payload[];` 这一个成员，此时 `sizeof` 等于 0"
+        },
+        {
+          "key": "D",
+          "text": "`payload[]` 可以放在 `cmd` 和 `len` 中间，只要动态分配时按总长度留够空间即可"
+        }
+      ],
+      "answer": "B",
+      "explanation": "C99 柔性数组 `uint8_t payload[];` 本质上只是一个紧贴在结构体尾部的**偏移量标签**，本身不占用任何字节，也不存放指针！因此 `sizeof(ota_pkt_t)` 仅包含前面的 `cmd`（2B）+ `len`（2B）= **4 字节**。C99 规定柔性数组必须满足两条硬条件：① 必须是结构体的**最后一个成员**；② 它前面**至少要有一个具名普通成员**（所以 D 非法）。申请带 128 字节负载的包时只需一次性申请 `malloc(sizeof(ota_pkt_t) + 128)`，所有字节紧挨着排在一起。\n\nA 错把柔性数组当成了指针成员；D 违反末尾成员规定，编译直接报错。"
+    },
+    {
+      "id": "v2-c-fam-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "柔性数组",
+        "内存连续性",
+        "Bootloader",
+        "协议帧"
+      ],
+      "question": "在 Bootloader 串口升级或 FreeRTOS 消息传递中，对比方式一（柔性数组 `struct pkt { uint16_t len; uint8_t data[]; };`）与方式二（指针成员 `struct pkt { uint16_t len; uint8_t *data; };`），方式一的核心工程优势不包括哪一项？",
+      "options": [
+        {
+          "key": "A",
+          "text": "支持直接用 `pkt_a = pkt_b;` 结构体赋值，编译器会自动深拷贝整段变长负载"
+        },
+        {
+          "key": "B",
+          "text": "可以直接对整块连续内存做 DMA 发送或整包 CRC 计算，省去二次拷贝与指针解引用"
+        },
+        {
+          "key": "C",
+          "text": "帧头与负载位于同一块连续内存中，分配和释放都只需一次，降低碎片与忘释风险"
+        },
+        {
+          "key": "D",
+          "text": "无需保存额外指针字段，每个报文直接节省一个指针（32 位下 4 字节）的内存开销"
+        }
+      ],
+      "answer": "A",
+      "explanation": "选 A（本题找“不包括/错误的优势”）。因为 `sizeof(struct pkt)` 压根不包含柔性数组 `data[]` 的长度，编译器执行 `pkt_a = pkt_b;` 时只会按 `sizeof` 拷贝前面 2 字节的 `len`（甚至在某些编译器直接忽略柔性部分），**绝对不会帮你深拷贝变长 `data` 负载**！复制含柔性数组的对象必须显式 `memcpy(dst, src, sizeof(*src) + src->len)`。\n\nC、B、D 全是柔性数组在通信协议栈、Linux `sk_buff`/驱动数据包和嵌入式消息池里备受青睐的真实原因。"
+    },
+    {
+      "id": "v2-c-bfd-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "位域",
+        "跨平台",
+        "协议解析",
+        "可移植性"
+      ],
+      "question": "在编写 STM32 固件与 Python/PC 上位机之间的 Bootloader 串口协议帧头时，架构师禁止使用 C 结构体位域（如 `uint8_t ver:4; uint8_t type:4;`）来直接映射线协议字节，建议改用显式移位与掩码。最根本的原因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "结构体位域只能分配在函数栈帧上，无法放进全局结构体或 DMA 接收缓冲区中"
+        },
+        {
+          "key": "B",
+          "text": "Cortex-M 内核没有位操作指令，读写结构体位域比手动移位掩码要慢上百倍"
+        },
+        {
+          "key": "C",
+          "text": "位域的比特排布方向及跨单元填充属编译器实现定义，换平台或编译器极易错位"
+        },
+        {
+          "key": "D",
+          "text": "位域在 C 语言中不支持超过 4 比特的宽度定义，无法满足常见协议字段长度需求"
+        }
+      ],
+      "answer": "C",
+      "explanation": "ISO B 把位域（Bit-field）的底层布局几乎全留给了编译器实现定义（Implementation-defined）：第一个位域到底落在 bit0（LSB）还是 bit7（MSB）？跨字节边界时是紧挨着切分还是空出剩余位直接起新字节？不同架构（大端/小端）甚至不同编译器（GCC vs MSVC vs Keil）结果都可能不一样！所以在需要跨芯片/跨上位机互通的通信协议里，最靠谱的做法永远是显式移位掩码（`ver = (hdr >> 4) & 0x0FU; type = hdr & 0x0FU;`），只在纯单机内部省 RAM 标志位时才考虑位域。\n\nD 错在位域宽度只要不超过基类型即可；B 错在编译器底层其实就是把位域翻译成 `UBFX`/`BFI` 或移位掩码指令，速度一样；A 错在位域可放任意存储区（只是不能对位域成员取地址 `&s.ver`）。"
+    },
+    {
+      "id": "v2-c-bfd-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "位域",
+        "有符号",
+        "符号扩展",
+        "代码推演"
+      ],
+      "question": "运行下面代码段（假设编译器将裸 `int` 位域视为有符号类型，这是 GCC/Keil 的默认行为），输出的结果最可能是？\n```c\nstruct dev_flag {\n    int ready : 1;\n};\nstruct dev_flag f;\nf.ready = 1;\nif (f.ready == 1) printf(\"YES\");\nelse              printf(\"NO:%d\", f.ready);\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "`NO:0`"
+        },
+        {
+          "key": "B",
+          "text": "`YES`"
+        },
+        {
+          "key": "C",
+          "text": "编译报错：1 比特位域无法赋值为 1"
+        },
+        {
+          "key": "D",
+          "text": "`NO:-1`"
         }
       ],
       "answer": "D",
-      "explanation": "**普通改 ODR 是读—改—写**，若在读取和写回之间被中断、ISR 也改同一端口，主程序写回会覆盖 ISR 的改动。\n\n**BSRR 是原子按位写：** 低 16 位写 1 置位、高 16 位写 1 复位，一次写入完成，硬件保证不可中断，且只影响指定 bit，其余位不动。\n\nHAL 里 `HAL_GPIO_WritePin` 底层就是 BSRR，适合中断共享端口的场景。",
+      "explanation": "这是一个让无数人拍案叫绝的坑：**1 个比特的有符号补码整数，这一位本身就是符号位！** 它的取值范围不是 `{0, 1}`，而是 **`{-1, 0}`**！当你执行 `f.ready = 1` 把比特 1 存进去后，参与 `f.ready == 1` 比较时，编译器按有符号数对这个 1 比特做**符号扩展**，全 1 扩展成 32 位补码 `0xFFFFFFFF` 也就是 **`-1`**！结果 `-1 == 1` 为假，打印出惊人的 `NO:-1`！工程铁律：**所有标志位域必须显式写 `unsigned int` 或 `uint8_t`/`uint32_t`**，绝不要用裸 `int` 定义位域。\n\nB 忽略了符号位；A 误以为截断成 0；C 错在编译一般只给隐式截断警告甚至静默通过。"
+    },
+    {
+      "id": "v2-c-rst-1",
+      "category": "C语言核心",
+      "type": "single",
       "difficulty": 2,
       "tags": [
-        "BSRR",
-        "原子写",
-        "GPIO"
-      ]
-    },
-    {
-      "id": "uart-001",
-      "category": "单片机",
-      "type": "single",
-      "question": "UART 异步通信一帧数据通常由哪些部分组成？",
-      "options": [
-        {
-          "key": "A",
-          "text": "起始位加数据位加校验位加停止位，无时钟"
-        },
-        {
-          "key": "B",
-          "text": "是因为起始位固定为高电平的"
-        },
-        {
-          "key": "C",
-          "text": "是由时钟线和数据线共同来组成的"
-        },
-        {
-          "key": "D",
-          "text": "只有数据位，没有起始位以及停止位的"
-        }
+        "restrict",
+        "指针别名",
+        "编译器优化",
+        "C99"
       ],
-      "answer": "A",
-      "explanation": "**异步意味着没有共享时钟。** 总线空闲为高，发送方拉低一个位时间作为起始位，接收方检测到下降沿启动接收，再按双方约定的波特率逐位采样；随后是数据位（低位先发）、可选奇偶校验、停止位（拉高）。\n\n**「8N1」**就是最常见配置：8 数据位、无校验、1 停止位。波特率不一致会采样错位，是通信失败的首要原因。",
-      "difficulty": 1,
-      "tags": [
-        "UART",
-        "帧格式",
-        "8N1",
-        "波特率"
-      ]
-    },
-    {
-      "id": "uart-002",
-      "category": "单片机",
-      "type": "single",
-      "question": "波特率 115200 的含义，以及 BRR 寄存器的作用，正确的是？",
+      "question": "在 C99 标准中，给函数指针形参加上 `restrict` 修饰（例如 `void vec_add(int *restrict out, const int *restrict a, const int *restrict b, int n)`），它的核心语义和作用是？",
       "options": [
         {
           "key": "A",
-          "text": "BRR 是主要用来存储接收到的数据的"
+          "text": "强制每次通过 `out` 读写都绕过 D-Cache 直达 SRAM，作用与 `volatile` 相反"
         },
         {
           "key": "B",
-          "text": "每秒 115200 字节，BRR 控制引脚数量"
+          "text": "禁止函数内部对指针执行 `out++` 移动操作，效果与 `int * const out` 完全一致"
         },
         {
           "key": "C",
-          "text": "每秒 115200 bit，BRR 分频产时序"
+          "text": "向编译器承诺在当前作用域内该指针指向的内存不会通过其他指针别名访问，从而放开寄存器缓存与循环优化"
         },
         {
           "key": "D",
-          "text": "波特率由外接的电阻决定，与寄存器没有任何关系的"
+          "text": "在运行期由硬件自动检查三个指针指向的内存是否重叠，重叠时立即触发异常"
         }
       ],
       "answer": "C",
-      "explanation": "**波特率单位是 bit/s。** 115200 表示每秒 115200 位，扣除起始/停止位后实际字节吞吐更低。\n\n**BRR（Baud Rate Register）**写入由总线时钟和目标波特率算出的分频值（含整数和小数部分），内部据此产生位采样时钟。所以计算波特率前必须确认 UART 挂在 APB1 还是 APB2、当前 PCLK 是多少。\n\n两端波特率要一致，误差过大（一般控制在几个百分点内）会采样错位。",
-      "difficulty": 2,
-      "tags": [
-        "波特率",
-        "BRR",
-        "分频"
-      ]
+      "explanation": "在没有 `restrict` 时，编译器看到 `out[i] = a[i] + b[i]` 不得不防一手：“万一调用者传的 `out` 和 `a` 指向同一片重叠内存呢？那我每改一次 `out[i]`，下一轮就必须重新从内存读 `a[i]`，不敢把 `a` 提前加载到寄存器或做 SIMD 向量化！” 加上 `restrict` 后，你以程序员信誉向编译器立下军令状：**这几块内存互不重叠**，编译器就可以放开手脚激进优化（尤其在传感器数字滤波、图像像素批量搬运等紧循环里提升明显）。当然如果违背承诺真的传了重叠内存，就是未定义行为。\n\nD 错在 `restrict` 没有任何运行期检查开销；B 混淆了 `restrict` 和 `const`；A 错在 `restrict` 管的是编译器别名分析而非硬件 Cache。"
     },
     {
-      "id": "uart-003",
-      "category": "单片机",
+      "id": "v2-c-rst-2",
+      "category": "C语言核心",
       "type": "single",
-      "question": "用寄存器方式发送一个字节，正确的等待与写入流程是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "等待 RXNE 置位后再去写 DR"
-        },
-        {
-          "key": "B",
-          "text": "等待 TXE 置位，写 DR，再等 TC 置位"
-        },
-        {
-          "key": "C",
-          "text": "直接写 DR，不需要等待任何的标志"
-        },
-        {
-          "key": "D",
-          "text": "先等待 TC 置位，然后读取 DR"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**发送是双缓冲。** 你把字节写进 DR（数据寄存器），硬件把它转到移位寄存器逐位发出。TXE 表示 DR 已空、可以写下一个字节；连续发送时查 TXE 就能不断喂数据。\n\n**TC 表示移位寄存器也发完了。** 最后一个字节写完 DR 后，线上还在发，要等 TC 才真正结束；比如 RS485 要等 TC 再关方向，否则会截断最后一位。",
-      "difficulty": 2,
-      "tags": [
-        "TXE",
-        "TC",
-        "DR",
-        "发送流程"
-      ]
-    },
-    {
-      "id": "uart-004",
-      "category": "单片机",
-      "type": "single",
-      "question": "接收一个字节时，RXNE 标志和 DR 的配合关系是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "收完放 DR 置 RXNE，读 DR 后自动清零"
-        },
-        {
-          "key": "B",
-          "text": "读 DR 会使得 RXNE 标志置位的"
-        },
-        {
-          "key": "C",
-          "text": "RXNE 表示 DR 为空，没有任何数据"
-        },
-        {
-          "key": "D",
-          "text": "接收的数据是存放在 BSRR 里面的"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**RXNE（Read data register Not Empty）= 接收数据寄存器非空。** 一帧收完，硬件把移位寄存器的数据搬到 DR，置 RXNE，通知软件来取。读 DR 会自动清 RXNE，准备下一次接收。\n\n**中断方式：** 使能 RXNEIE 后，每收到一个字节进一次中断，在 ISR 读 DR 并清标志；若用环形缓冲，可在中断里把数据存起来，主循环再解析。",
-      "difficulty": 2,
-      "tags": [
-        "RXNE",
-        "DR",
-        "接收",
-        "中断"
-      ]
-    },
-    {
-      "id": "uart-005",
-      "category": "单片机",
-      "type": "single",
-      "question": "TXE 和 TC 都和发送有关，二者最关键的区别是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "TXE 表发完，TC 表 DR 空"
-        },
-        {
-          "key": "B",
-          "text": "TXE 表 DR 空，TC 表发完"
-        },
-        {
-          "key": "C",
-          "text": "TC 只在接收时才会被置位"
-        },
-        {
-          "key": "D",
-          "text": "这两个完全相同，可以互换使用"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**发送路径分两级。** 写 DR 后数据先等移位寄存器，TXE 在 DR 内容被转走时就置位，此时线上可能还在发这一位，但你已经可以写下一个字节，连续发送靠它保持吞吐。\n\n**TC 要等移位寄存器也空、最后一位真正发完才置位。** 所以：\n\n- 连续发多个字节：循环查 TXE 喂数据；\n- 最后一个字节、或要切 RS485 方向/进入休眠：等 TC，避免截断。",
-      "difficulty": 2,
-      "tags": [
-        "TXE",
-        "TC",
-        "发送"
-      ]
-    },
-    {
-      "id": "uart-006",
-      "category": "单片机",
-      "type": "single",
-      "question": "ORE（Overrun Error，溢出/过载错误）是怎么产生的，正确的处理方式是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "新数据覆盖未读，读 SR 再读 DR"
-        },
-        {
-          "key": "B",
-          "text": "会使得芯片自动降低工作频率"
-        },
-        {
-          "key": "C",
-          "text": "发送太快时置位，写 DR 即可清除"
-        },
-        {
-          "key": "D",
-          "text": "这是一个正常标志，无需处理"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**接收是双缓冲，软件必须及时取走。** 若 RXNE 还是 1（DR 里上一字节没读），又来了一帧，硬件没地方放，就置 ORE，新数据可能丢失，说明你的处理速度跟不上或中断被长时间屏蔽。\n\n**清除方式（F1 等）：** 先读 USART_SR，再读 USART_DR，序列完成后 ORE 清零；新系列可能有专门 ORE 清零位。\n\n**根因预防：** 缩短中断屏蔽时间、用环形缓冲或 DMA 接收，避免高负载下丢字节。",
       "difficulty": 3,
       "tags": [
-        "ORE",
-        "溢出错误",
-        "接收",
-        "丢字节"
-      ]
-    },
-    {
-      "id": "uart-007",
-      "category": "单片机",
-      "type": "single",
-      "question": "用寄存器/LL 从零写一个串口收发驱动，正确的配置顺序是？",
+        "restrict",
+        "memcpy",
+        "memmove",
+        "标准库原型"
+      ],
+      "question": "翻看 C99 标准头文件 `<string.h>` 的函数原型：\n```c\nvoid *memcpy (void *restrict s1, const void *restrict s2, size_t n);\nvoid *memmove(void *s1,          const void *s2,          size_t n);\n```\n为什么 `memcpy` 的两个参数带有 `restrict`，而 `memmove` 明确不带 `restrict`？",
       "options": [
         {
           "key": "A",
-          "text": "只写 BRR 即可，其余不用配"
+          "text": "`memmove` 必须允许 `s1` 与 `s2` 内存重叠（存在指针别名），违背 `restrict` 前提"
         },
         {
           "key": "B",
-          "text": "顺序无所谓，随便写都能正常工作"
+          "text": "不带 `restrict` 可以让 `memmove` 在多线程并发拷贝时自动获得内核原子锁保护"
         },
         {
           "key": "C",
-          "text": "开时钟配 GPIO，写 BRR 再使能"
+          "text": "`memmove` 属于 C89 遗留函数，在 C99 标准中已被 `memcpy` 完全取代而不再维护"
         },
         {
           "key": "D",
-          "text": "先使能 UART，再补时钟，最后接引脚"
+          "text": "`restrict` 只能修饰按 4 字节对齐的指针，而 `memmove` 需要支持 1 字节非对齐地址"
+        }
+      ],
+      "answer": "A",
+      "explanation": "把 C99 标准原型拿出来一对比，你瞬间就把 `restrict`、`memcpy` 和 `memmove` 三个知识点彻底串通了：`memcpy` 用 `restrict` 直接在类型签名层面明文规定“调用者必须保证源和目的不重叠”，换取最高拷贝速度；而 `memmove` 存在的唯一使命就是**安全处理重叠内存搬移**，源和目的天生就可能是别名重叠关系，自然绝对不能加 `restrict`！\n\nC、D、B 都是毫无根据的干扰项——`memmove` 至今都是核心标准函数，且 `restrict` 与对齐或线程锁毫无关系。"
+    },
+    {
+      "id": "v2-c-var-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "可变参数",
+        "va_list",
+        "默认参数提升",
+        "printf"
+      ],
+      "question": "在 STM32 串口日志封装函数 `void uart_log(const char *fmt, ...)` 中，当调用者向可变参数 `...` 传入 `uint8_t`、`int16_t` 或 `float` 类型的实参时，C 语言在传递前会自动执行什么转换？",
+      "options": [
+        {
+          "key": "A",
+          "text": "按原类型字节数紧密压栈，不发生任何类型提升，以节省栈空间"
+        },
+        {
+          "key": "B",
+          "text": "全部实参统一转换成 `void *` 指针传递，函数内部再根据格式串反向解引用"
+        },
+        {
+          "key": "C",
+          "text": "只有开启硬件 FPU 时 `float` 才会转成 `double`，无 FPU 的 STM32F103 保持 4 字节 `float`"
+        },
+        {
+          "key": "D",
+          "text": "发生默认参数提升：小于 `int` 的整型提升为 `int`/`unsigned int`，`float` 自动提升为 `double`"
+        }
+      ],
+      "answer": "D",
+      "explanation": "因为 `...` 处没有形参类型声明，C 标准规定所有进入可变参数列表的实参必须经历**默认参数提升（Default Argument Promotions）**：`char`/`uint8_t`/`short` 全部提升为 `int`（若 `int` 装不下则 `unsigned int`），**`float` 一律提升为 8 字节 `double`**！这也顺带解释了为什么 `printf(\"%f\", f)` 里 `%f` 既能打 `float` 又能打 `double`（传进去的其实全是 `double`！），以及为什么在无 FPU 的 STM32F103 上用 `printf(\"%.1f\")` 会瞬间引入庞大的 64 位软浮点库导致 Flash 暴涨好几 KB。\n\nA 忽略了默认参数提升；B 纯属臆造；C 错在默认参数提升是 ISO C 语言标准规定，与芯片有没有硬件 FPU 无关。"
+    },
+    {
+      "id": "v2-c-var-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "可变参数",
+        "va_arg",
+        "UB",
+        "排错"
+      ],
+      "question": "某自研变参调试函数需要从 `va_list ap` 中依次取出调用者传入的一个 `uint8_t` 和一个 `float` 参数，下面哪组 `va_arg` 写法是唯一合法无未定义行为的？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`uint8_t a = (uint8_t)va_arg(ap, int); float b = va_arg(ap, float);`"
+        },
+        {
+          "key": "B",
+          "text": "`uint8_t a = va_arg(ap, uint8_t); float b = (float)va_arg(ap, double);`"
+        },
+        {
+          "key": "C",
+          "text": "`uint8_t a = va_arg(ap, uint8_t); float b = va_arg(ap, float);`"
+        },
+        {
+          "key": "D",
+          "text": "`uint8_t a = (uint8_t)va_arg(ap, int); float b = (float)va_arg(ap, double);`"
+        }
+      ],
+      "answer": "D",
+      "explanation": "直接承接上一题的默认参数提升规则：调用方传给 `...` 的 `uint8_t` 在栈/寄存器里实际是按 `int`（4 字节）存的，`float` 是按 `double`（8 字节）存的。如果你在 `va_arg` 里写 `uint8_t` 或 `float`，不仅直接违反 C 标准属未定义行为（GCC 会直接弹警告并在运行期可能产生 `trap` 指令崩溃！），还会把后续参数的偏移全部错位。必须严格按提升后的类型 `va_arg(ap, int)` 和 `va_arg(ap, double)` 取出，再强转回 `uint8_t` 和 `float`；最后别忘了在函数返回前调用 `va_end(ap)`。"
+    },
+    {
+      "id": "v2-c-swc-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "switch",
+        "case穿透",
+        "局部变量",
+        "代码推演"
+      ],
+      "question": "运行下面代码段后，变量 `res` 的最终值是？\n```c\nint cmd = 1, res = 0;\nswitch (cmd) {\n    case 0: res += 1; break;\n    case 1: res += 2;\n    case 2: res += 4; break;\n    default: res += 8;\n}\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "`14`"
+        },
+        {
+          "key": "B",
+          "text": "`2`"
+        },
+        {
+          "key": "C",
+          "text": "`6`"
+        },
+        {
+          "key": "D",
+          "text": "`10`"
         }
       ],
       "answer": "C",
-      "explanation": "**驱动配置遵循「先供能、再引脚、再参数、最后启动」。**\n\n1. RCC 使能 UART 和对应 GPIO 时钟（没时钟后面全无效）；\n2. GPIO 设为复用推挽/开漏，必要时映射 AF；\n3. 依据所在 APB 的 PCLK 算波特率写 BRR；\n4. CR1 设数据位/校验/收发使能，CR2 设停止位，CR3 设流控等；\n5. 使能 UART；\n6. 需要中断就配 NVIC 并使能 RXNE/TXE，需要高效收发就接 DMA。\n\n这套顺序是工作中写任何 UART 驱动的通用骨架，HAL 初始化函数内部也是这个流程。",
+      "explanation": "`cmd == 1` 命中 `case 1:`，执行 `res += 2` 得 `2`。由于 `case 1` 末尾没有写 `break`，发生**穿透（Fall-through）**，无条件顺流进入 `case 2:`（不再判断 `cmd == 2`），执行 `res += 4` 得 `6`，随后遇到 `break` 跳出整个 `switch`，不再执行 `default`。顺带提一个笔试高频小坑：在 `case` 标签下如果想定义局部变量（如 `case 1: int tmp = 0;`），C89/C99/C11 中标签后不能直接跟声明语句，必须给该分支套一层花括号 `case 1: { int tmp = 0; ... } break;`（直到 C23 才放宽）。"
+    },
+    {
+      "id": "v2-c-swc-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "switch",
+        "跳转表",
+        "编译器优化",
+        "状态机"
+      ],
+      "question": "在 STM32 协议命令分发（例如 Bootloader 的 20 个连续命令码 `0x00 ~ 0x13`）中，相比 20 层连续 `if-else if`，编译器对密集 `switch-case` 最典型的底层优化是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`switch` 支持直接匹配 `float` 和 `char *` 字符串，比 `if-else` 适用范围更广"
+        },
+        {
+          "key": "B",
+          "text": "把所有 `case` 搬运到 SRAM 中并行预取执行，从而彻底消除 CPU 分支预测失败"
+        },
+        {
+          "key": "C",
+          "text": "无论 `case` 数值有多稀疏（如 `0x01` 与 `0x8000`），都强制建 32768 项超大表"
+        },
+        {
+          "key": "D",
+          "text": "在 `.rodata` 生成索引跳转表（如 ARM `TBB/TBH`），实现近似 `O(1)` 快速分发"
+        }
+      ],
+      "answer": "D",
+      "explanation": "对于连续或较密集的整型 `case` 值，ARM GCC/Keil 会生成一张紧凑的只读跳转表（甚至用 Thumb-2 专属的 `TBB`/`TBH` 表分支指令），一次边界检查加一次表项偏移跳转就直达目标分支，时间复杂度 `O(1)`，不用像 `if-else` 链那样最坏比较 20 次！而如果 `case` 数值非常稀疏（比如 `0x01`、`0x100`、`0x8000`），编译器很聪明，会自动退化为二分查找分支树，不会蠢到浪费几十 KB Flash 建空表（故 C 错）。\n\nB 错在单核 MCU 不存在并行跑所有分支；A 错在 C 的 `switch` 条件和 `case` 必须是整型常量表达式，不能用浮点或字符串。"
+    },
+    {
+      "id": "v2-c-neg-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "负数组下标",
+        "指针等价",
+        "数组访问"
+      ],
+      "question": "关于 C 语言中下标运算符 `[]` 与负数下标的说法，下列判断完全正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`a[i]` 等价 `*(a+i)`，只要 `p` 指向数组内部，访问 `p[-1]` 及 `2[a]` 均合法"
+        },
+        {
+          "key": "B",
+          "text": "在 C 语言中 `arr[-1]` 和 Python 一样，表示自动回绕取数组 `arr` 的末尾元素"
+        },
+        {
+          "key": "C",
+          "text": "`p[-1]` 仅在 `p` 为 `char *` 时合法，其他类型指针使用负下标会导致字节错位"
+        },
+        {
+          "key": "D",
+          "text": "C 语言语法严格禁止负数下标，写出 `p[-1]` 会在词法编译阶段直接报错拦截"
+        }
+      ],
+      "answer": "A",
+      "explanation": "ISO C 规范把下标运算 `E1[E2]` 直接定义为 `(*((E1) + (E2)))`。因为指针加整数满足交换律，所以 `a[2]`、`*(a + 2)`、`*(2 + a)`、`2[a]` 四者完全等价！同样地，如果指针 `p` 指向数组中间（比如 `p = &buf[3]`），`p[-1]` 就是 `*(p - 1)`，合法地访问 `buf[2]`——这在写滑动窗口滤波或向前回溯前导字节时偶有见到。但如果是数组首地址 `arr[-1]`，那就跑到数组前面越界了，属于未定义行为，**绝不像 Python 那样自动回绕取末尾元素**（B 是典型跨语言混淆陷阱）。"
+    },
+    {
+      "id": "v2-c-neg-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "负数组下标",
+        "指针运算",
+        "代码推演"
+      ],
+      "question": "在传感器历史采样缓冲中执行如下代码，变量 `sum` 的值是？\n```c\nint16_t hist[5] = {10, 20, 30, 40, 50};\nint16_t *cur = &hist[3];\nint16_t sum = cur[-2] + 1[cur];\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "`50`"
+        },
+        {
+          "key": "B",
+          "text": "`70`"
+        },
+        {
+          "key": "C",
+          "text": "`80`"
+        },
+        {
+          "key": "D",
+          "text": "`60`"
+        }
+      ],
+      "answer": "B",
+      "explanation": "`cur` 指向 `hist[3]`（值为 `40`）：\n- `cur[-2]` 等价于 `*(cur - 2)`，向前退 2 个 `int16_t` 元素，落在 `hist[1]` = **20**；\n- `1[cur]` 等价于 `*(1 + cur)` 即 `cur[1]`，向后进 1 个元素，落在 `hist[4]` = **50**；\n两者相加 `20 + 50 = 70`（全程在 `hist[0..4]` 合法范围内，无越界）。"
+    },
+    {
+      "id": "v2-c-pp2-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "二级指针",
+        "指针数组",
+        "内存模型"
+      ],
+      "question": "下列关于二级指针 `T **` 的应用场景中，哪一项属于**错误或不兼容**的用法？",
+      "options": [
+        {
+          "key": "A",
+          "text": "向函数传入 `node_t **head`，以便在函数内部直接修改调用者的链表头指针"
+        },
+        {
+          "key": "B",
+          "text": "接收静态定义的二维数组 `int matrix[4][4]` 并直接通过 `p[i][j]` 访问元素"
+        },
+        {
+          "key": "C",
+          "text": "接收 `main(int argc, char **argv)` 中退化而来的字符串指针数组 `char *argv[]`"
+        },
+        {
+          "key": "D",
+          "text": "通过先分配行指针数组、再为每行分别 `malloc` 的方式构建行长可不等的动态二维表"
+        }
+      ],
+      "answer": "B",
+      "explanation": "再次和前面二维数组考点前后呼应巩固：指针数组 `char *argv[]` 的元素本身就是指针，退化后类型正好是 `char **`（C、D 均正确）；修改调用者的指针变量需要传指针的地址即 `T **`（A 正确）。唯独静态二维数组 `int matrix[4][4]` 是连续平铺的 16 个 `int`，退化后的类型是**数组指针 `int (*)[4]`** 而不是 `int **`，强行交给 `int **` 访问会直接崩溃！"
+    },
+    {
+      "id": "v2-c-pp2-2",
+      "category": "C语言核心",
+      "type": "single",
       "difficulty": 3,
       "tags": [
-        "驱动编写",
-        "UART",
-        "配置流程",
+        "二级指针",
+        "链表",
+        "Linus风格",
+        "代码推演"
+      ],
+      "question": "Linus Torvalds 曾盛赞下面这段用二级指针删除单链表节点的写法“有好品味（Good Taste）”，它相比用 `prev` + `if (curr == head)` 特判的核心精妙之处在于？\n```c\nvoid list_remove(node_t **head, node_t *target) {\n    node_t **pp = head;\n    while (*pp && *pp != target) {\n        pp = &((*pp)->next);\n    }\n    if (*pp) {\n        *pp = target->next;\n    }\n}\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "`pp` 始终指向持有目标地址的指针槽位（头指针或 `next`），彻底消除头节点分支特判"
+        },
+        {
+          "key": "B",
+          "text": "把删除链表的时间复杂度从 `O(n)` 降到 `O(1)`，不需遍历链表即可直接定位 `target`"
+        },
+        {
+          "key": "C",
+          "text": "二级指针在摘链时会自动调用 `free(target)` 释放节点内存，防止调用者忘记造成泄漏"
+        },
+        {
+          "key": "D",
+          "text": "该写法借助二级指针实现了硬件级无锁原子删除，可直接用于 FreeRTOS 多任务并发修改"
+        }
+      ],
+      "answer": "A",
+      "explanation": "把 `pp` 想象成指向“指针变量所在格子”的指针：刚开始 `pp` 指向外部的 `head` 格子；每往后走一步，`pp = &((*pp)->next)` 让 `pp` 改指当前节点里的 `next` 格子。无论要删的 `target` 是第一个节点还是中间节点，找到时 `*pp` 都是指向 `target` 的那个指针本身，一句 `*pp = target->next;` 就能把链表无缝接上，零特判、零 `prev` 空指针边界坑！\n\nB 错在仍需顺序遍历 `O(n)`；C 错在只摘链不 `free`（嵌入式常用静态节点池本来也不 `free`）；D 错在并发修改仍需加锁或临界区保护。"
+    },
+    {
+      "id": "v2-c-mst-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "memset",
+        "按字节填充",
+        "初始化陷阱",
+        "代码推演"
+      ],
+      "question": "在 32 位系统上运行如下代码，打印出的十六进制结果是？\n```c\nuint32_t arr[4];\nmemset(arr, 1, sizeof(arr));\nprintf(\"0x%08X\", arr[0]);\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "`0x11111111`"
+        },
+        {
+          "key": "B",
+          "text": "`0x00000001`"
+        },
+        {
+          "key": "C",
+          "text": "`0x00000010`"
+        },
+        {
+          "key": "D",
+          "text": "`0x01010101`"
+        }
+      ],
+      "answer": "D",
+      "explanation": "`memset(void *s, int c, size_t n)` 压根不管 `arr` 是 `uint32_t` 还是 `float`，它只把参数 `c` 强转成 `unsigned char`（即单字节 `0x01`），然后机械地把从 `arr` 开始的连续 `sizeof(arr)`（16 个）**每一个字节**都刷成 `0x01`！于是 4 个字节拼出一个 `uint32_t` 就是 `0x01010101`（十进制 `16843009`），远远不是 `1`！如果给 `int16_t` 传感器阈值数组用 `memset(th, 1, sizeof(th))` 初始化，实际填进去的是 `257`，极易引发离奇的误报警。\n\nB 误把 `memset` 当成了按元素赋值；A 错把 `0x01` 字节当成了半字节 `0x1`。"
+    },
+    {
+      "id": "v2-c-mst-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "memset",
+        "补码",
         "初始化"
-      ]
-    },
-    {
-      "id": "uart-008",
-      "category": "单片机",
-      "type": "multiple",
-      "question": "UART、SPI、I2C 三种常见总线横向对比，下列说法正确的有？",
+      ],
+      "question": "对一个 `int32_t buf[32]` 整型数组调用 `memset(buf, val, sizeof(buf))`，当 `val` 分别取哪些值时，数组里每个 `int32_t` 元素的最终数值**恰好等于** `val` 本身？",
       "options": [
         {
           "key": "A",
-          "text": "I2C 同步两线半双工，靠地址寻址"
+          "text": "仅当 `val` 为 `0` 时，`-1` 会变成 `0x01010101`"
         },
         {
           "key": "B",
-          "text": "三者都需要片选和地址，机制相同"
+          "text": "当 `val` 为 `0`、`1` 或 `-1` 时均成立"
         },
         {
           "key": "C",
-          "text": "SPI 同步四线全双工，用 CS 选从机"
+          "text": "仅当 `val` 为 `0` 或 `-1` 时"
         },
         {
           "key": "D",
-          "text": "UART 异步两线全双工，靠波特率约定"
+          "text": "只要 `val` 在 `-128 ~ 127` 单字节范围内均成立"
+        }
+      ],
+      "answer": "C",
+      "explanation": "因为 `memset` 把所有 4 个字节刷成相同的低 8 位：当 `val = 0` 时，4 字节为 `0x00000000`，正好是 `0`；当 `val = -1` 时，低 8 位补码是 `0xFF`，4 字节刷成 `0xFFFFFFFF`，在补码表示下恰好就是 **`-1`**！除此之外任意其他值（如 `1` 变 `0x01010101`、`-2` 变 `0xFEFEFEFE = -16843010`）都不会等于 `val` 本身。因此除清零 `0` 和置 `-1`（如表示无效句柄/未初始化索引）外，整型数组初始化一律老老实实用 `for` 循环。"
+    },
+    {
+      "id": "v2-c-snp-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "snprintf",
+        "返回值",
+        "截断",
+        "安全编程"
+      ],
+      "question": "运行如下代码后，关于 `buf` 中的字符串内容以及 `ret` 的返回值，完全正确的是？\n```c\nchar buf[6];\nint ret = snprintf(buf, sizeof(buf), \"STM32F407\");\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "`buf` 为 `\"STM32F\"`（无 `'\\0'`），`ret` 为 `-1`（表示缓冲区溢出失败）"
+        },
+        {
+          "key": "B",
+          "text": "`buf` 为 `\"STM32\"`（含 `'\\0'`），`ret` 为 `5`（实际写入的有效字符数）"
+        },
+        {
+          "key": "C",
+          "text": "`buf` 为 `\"STM32\"`（含 `'\\0'`），`ret` 为 `9`（不截断本应写的总字符数）"
+        },
+        {
+          "key": "D",
+          "text": "`buf` 保持未初始化，`ret` 为 `0`，因容量不足 `snprintf` 直接拒绝写入"
+        }
+      ],
+      "answer": "C",
+      "explanation": "这是 C99 `snprintf` 最关键也最容易被用错的规范细节：`snprintf` 最多只写入 `size - 1` 个字符并在末尾**强制补 `'\\0'`**（所以 `buf` 严格是 `\"STM32\\0\"`，绝不越界），但它的**返回值**不是“实际写了几个字符”，而是**“如果缓冲区足够大，本应写入多少个字符（不含末尾 `'\\0'`）”**！这里 `\"STM32F407\"` 有 9 个字符，所以 `ret == 9`（大于等于 `sizeof(buf)` 就说明发生了截断）。很多工程师正是把 `ret` 误当成实际写入长度（B 项），才在连续拼包时酿成越界大祸！\n\nA 把 `snprintf` 和 `strncpy` 搞混了；D 错在 `snprintf` 会尽量截断写入而非拒绝。"
+    },
+    {
+      "id": "v2-c-snp-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "snprintf",
+        "无符号下溢",
+        "HTTP拼包",
+        "ESP32"
+      ],
+      "question": "在你的天气时钟里，向 `char req[64]` 连续多次拼接 ESP32 HTTP 请求头，有人写了下面这段“看似安全”的代码：\n```c\nsize_t pos = 0;\npos += snprintf(req + pos, sizeof(req) - pos, \"GET %s HTTP/1.1\\r\\n\", long_url);\npos += snprintf(req + pos, sizeof(req) - pos, \"Host: %s\\r\\n\\r\\n\", host);\n```\n如果第一条 `snprintf` 因 `long_url` 过长发生截断，第二条 `snprintf` 会引发什么严重后果？",
+      "options": [
+        {
+          "key": "A",
+          "text": "第二条会自动从 `req[0]` 重新覆盖写入，只是静默丢失了前面的 `GET` 请求行"
+        },
+        {
+          "key": "B",
+          "text": "无任何风险，`snprintf` 内部会把剩余空间自动钳位为 0 并安全返回不写入"
+        },
+        {
+          "key": "C",
+          "text": "首条返回 `ret>=64` 致 `pos>64`，次条 `64-pos` 无符号下溢成极大值写穿栈"
+        },
+        {
+          "key": "D",
+          "text": "第一条发生截断时会返回 `-1`，累加到 `pos` 后导致指针回退越界写 `req[-1]`"
+        }
+      ],
+      "answer": "C",
+      "explanation": "直接联动上一题的返回值陷阱与无符号下溢陷阱！假设 `long_url` 很长，第一条 `snprintf` 实际安全停在 64 字节处，但它返回的 `ret` 可能是 `90`！你直接 `pos += 90`，下一行算剩余容量 `sizeof(req) - pos` 即 `(size_t)(64 - 90)`，**无符号下溢成 `4294967270`**！紧接着第二条 `snprintf` 兴高采烈地往 `req + 90` 处狂写 `Host:` 字符串，当场把栈上相邻变量和返回地址 `LR` 踩得粉碎！正确写法必须在每次调用后检查：`int n = snprintf(req + pos, sizeof(req) - pos, ...); if (n < 0 || (size_t)n >= sizeof(req) - pos) { /* 截断或错误处理 */ }`。"
+    },
+    {
+      "id": "v2-c-slm-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "静态局部变量",
+        "编译期常量",
+        "C与C++差异"
+      ],
+      "question": "在标准 C 语言（如 Keil/GCC 编译 `.c` 文件）的函数内部，下面哪条局部静态变量初始化语句会直接报编译错误？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`static uint32_t s_cnt = 0;`"
+        },
+        {
+          "key": "B",
+          "text": "`static uint32_t s_base = 0x08010000U + 4U;`"
+        },
+        {
+          "key": "C",
+          "text": "`static const char *s_tag = \"AHT20\";`"
+        },
+        {
+          "key": "D",
+          "text": "`static uint32_t s_t0 = HAL_GetTick();`"
+        }
+      ],
+      "answer": "D",
+      "explanation": "C 语言里所有静态存储期变量（全局变量和 `static` 局部变量）的初值都是在**编译期算好放进 `.data`/`.bss` 镜像**里的，启动文件上电搬一次就结束了，编译器不会为它生成“首次进入函数时动态运行初始化”的隐藏标志位代码——因此 C 标准强制要求初值必须是**编译期常量表达式**！`HAL_GetTick()` 只能在运行期调用，直接写成 `static uint32_t s_t0 = HAL_GetTick();` 在 `.c` 文件里必报 `initializer element is not constant`（而在 C++ 里这是合法的，且 C++11 起还保证线程安全初始化）。在 D 里要实现运行期只初始化一次，需拆成两步：初值置 `0` + 判标志位赋值。"
+    },
+    {
+      "id": "v2-c-slm-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "静态局部变量",
+        "FreeRTOS",
+        "竞态条件",
+        "初始化"
+      ],
+      "question": "在 FreeRTOS 天气时钟中，AHT20 和 BH1750 分别由两个不同优先级任务采集，共用一个懒加载函数：\n```c\nvoid i2c_ensure_init(void) {\n    static uint8_t inited = 0;\n    if (!inited) {\n        hal_i2c_init();   // 内部耗时数毫秒，可能发生任务切换\n        inited = 1;\n    }\n}\n```\n这种写法在多任务环境下最危险的隐患是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`static uint8_t inited = 0;` 会把变量放进只读 `.rodata` 段，执行 `inited = 1;` 时会触发 HardFault"
+        },
+        {
+          "key": "B",
+          "text": "只要把 `inited = 1;` 挪到 `hal_i2c_init();` 之前写成先置位再初始化，就能彻底解决并发安全问题"
+        },
+        {
+          "key": "C",
+          "text": "高优先级任务抢占正在执行 `hal_i2c_init()` 且尚未置 `inited = 1` 的低优先级任务，导致外设被并发重复初始化、寄存器错乱"
+        },
+        {
+          "key": "D",
+          "text": "静态局部变量在 FreeRTOS 下每个任务各有一份独立栈副本，导致硬件被必然初始化两次"
+        }
+      ],
+      "answer": "C",
+      "explanation": "典型的“检查-再动作（Check-Then-Act）”竞态条件！低优先级任务看到 `inited == 0` 刚跑进 `hal_i2c_init()` 配置了一半引脚和时钟寄存器，还没走到 `inited = 1`，就被高优先级传感器任务抢占——高优先级任务看到 `inited` 依然是 0，也一头扎进 `hal_i2c_init()` 复位重配一遍 I2C 外设，直接把总线搞死锁！注意 **B 选项是极具迷惑性的错误修法**：如果先设 `inited = 1` 再调 `hal_i2c_init()`，高优先级任务看到 `inited == 1` 就直接跳过初始化、**立刻去读写还没初始化完的 I2C 外设**，照样崩溃！嵌入式最佳工程实践是：**在 `vTaskStartScheduler()` 启动调度器之前的单线程 `main()` 里把外设和互斥锁一次性初始化完**，根本不要在多任务里写无锁懒加载。"
+    },
+    {
+      "id": "v2-c-reg-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "register",
+        "取地址",
+        "编译器优化"
+      ],
+      "question": "关于 C 语言中的 `register` 存储类关键字，下列说法完全准确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`register` 修饰的局部变量默认自动清零为 0，在生命周期上与 `static` 局部变量一致"
+        },
+        {
+          "key": "B",
+          "text": "现代编译器多忽略其优化建议，但 C 语法依然硬性禁止对 `register` 变量取地址 `&i`"
+        },
+        {
+          "key": "C",
+          "text": "`register` 可用于修饰全局变量，以加快中断服务函数访问全局状态标志的速度"
+        },
+        {
+          "key": "D",
+          "text": "声明 `register int i;` 会强制 CPU 把 `i` 锁死在 R4 寄存器中，绝不溢出到栈"
+        }
+      ],
+      "answer": "B",
+      "explanation": "现代 GCC/Clang/ARMCLANG 的图着色寄存器分配器比人脑聪明得多，基本不听 `register` 的分配建议。但作为 C 语言面试常考的语法边界，必须记住两条硬约束：① **严禁对 `register` 变量取地址 `&i`**（既然语义上它可能在没有内存地址的 CPU 寄存器里，自然不能取内存地址，编译直接报错；C++ 则允许取地址且 C++17 已废弃该关键字）；② **`register` 只能修饰局部自动变量和函数形参**，不能修饰全局变量（C 错），且未初始化时值为栈垃圾值（A 错）。"
+    },
+    {
+      "id": "v2-c-reg-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "auto",
+        "C与C++差异",
+        "存储类"
+      ],
+      "question": "对比经典 C 语言（C89/C99/C11）与现代 C++（C++11 及以后）中 `auto` 关键字的含义，正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "C 语言中 `auto` 用于声明自动垃圾回收的指针变量，退出函数时自动调用 `free`"
+        },
+        {
+          "key": "B",
+          "text": "C89~C11 中 `auto` 表示局部自动存储期（通常省略）；C++11 将其重新定义为编译期类型自动推导"
+        },
+        {
+          "key": "C",
+          "text": "C 语言中 `auto` 修饰全局变量表示自动放入 `.bss` 段，C++ 中表示自动在堆上分配并释放"
+        },
+        {
+          "key": "D",
+          "text": "两者完全相同，都用于让编译器在编译期根据初始化表达式自动推导变量类型"
+        }
+      ],
+      "answer": "B",
+      "explanation": "在传统 C 语言里，函数里写 `int x = 1;` 默认就是 `auto int x = 1;`，所以 `auto` 几乎没人写；C++11 索性废除了这个鸡肋用法，把 `auto` 变成了自动类型推导（如 `auto it = vec.begin();`）——注意最新 C23 也吸收了类似的类型推导，但在目前绝大多数嵌入式 C99/C11 工具链（Keil/STM32CubeIDE）里，`auto x = 1;` 不写类型依然是会报错或退化为旧式隐式 `int` 的。"
+    },
+    {
+      "id": "v2-c-fls-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "stdout缓冲",
+        "fflush",
+        "printf",
+        "串口调试"
+      ],
+      "question": "在 STM32 串口重定向 `printf`（使用 newlib）或 Linux 终端调试排错时，你在怀疑崩溃的函数前加了一句 `printf(\"enter step 1\");`（末尾没写 `\\n`），结果程序卡死在后面，但串口/终端里连 `enter step 1` 都没打印出来。最常见的原因与解决办法是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "串口硬件外设规定必须收到 `0x0A` 换行字节才会把缓存的所有字符一次性发往 TX 引脚"
+        },
+        {
+          "key": "B",
+          "text": "`printf` 发现后面存在死循环时，会被编译器提前把前面整句日志当作死代码删除"
+        },
+        {
+          "key": "C",
+          "text": "没有 `\\n` 时 `printf` 无法识别字符串结束符 `'\\0'`，导致自身卡死在格式化循环里"
+        },
+        {
+          "key": "D",
+          "text": "`stdout` 默认行缓冲，无 `\\n` 数据滞留内存未发送，需加 `\\n`、`fflush` 或关缓冲"
+        }
+      ],
+      "answer": "D",
+      "explanation": "这是嵌入式打印日志排 HardFault/死锁时最容易让人“误判崩溃位置”的经典坑！你以为 `enter step 1` 没打出来就说明还没跑到那一行，其实早就跑过去了，只是字符全憋在标准库的 **`stdout` 行缓冲区**里，没遇到 `'\n'` 根本没触发底层 `fputc`/`_write`！结果程序卡死在后面，你却盯着前面一行白查半小时。解决方法有三种：① 日志一律带 `\\n`；② 关键崩溃点前补 `fflush(stdout);`；③ 在 `main()` 开头直接写 `setvbuf(stdout, NULL, _IONBF, 0);` 彻底关闭 `stdout` 缓冲（或者嵌入式直接写无缓冲的串口日志函数）。"
+    },
+    {
+      "id": "v2-c-fls-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "stdout缓冲",
+        "fork",
+        "Linux",
+        "跨知识点"
+      ],
+      "question": "在 Linux 终端运行下面这段 C 程序（注意 `printf` 末尾没有 `\\n`），终端最终会输出几次 `hi`？\n```c\nint main(void) {\n    printf(\"hi\");\n    fork();\n    return 0;\n}\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "0 次，因为程序退出前没有显式调用 `fflush(stdout)`，用户态缓冲内容被直接丢弃"
+        },
+        {
+          "key": "B",
+          "text": "3 次，父进程输出一次、子进程从 `main` 开头重跑输出一次、内核回收时再刷一次"
+        },
+        {
+          "key": "C",
+          "text": "1 次，因为 `printf` 早在 `fork()` 调用之前就已经执行完毕并把字符送到终端"
+        },
+        {
+          "key": "D",
+          "text": "2 次，因 `\"hi\"` 留在用户态 `stdout` 缓冲里被 `fork()` 复制，父子退出各刷一次"
+        }
+      ],
+      "answer": "D",
+      "explanation": "这道题把 C 标准 IO 缓冲机制和 Linux `fork()` 进程复制机制漂亮地串在了一起：由于没加 `\\n`，`\"hi\"` 执行完 `printf` 后并没有写给内核，而是老老实实躺在进程用户态堆上的 `stdout` 缓冲区里。随后 `fork()` 把整个用户态地址空间（包括 `stdout` 缓冲区里还没吐出去的 `\"hi\"`！）完整拷贝了一份给子进程。等到父子进程各自执行 `return 0;` 正常退出时，C 运行时库会自动刷新各自的 `stdout` 缓冲，于是终端蹦出了 **2 次 `hi`**！如果第一行写成 `printf(\"hi\\n\");`（终端行缓冲立刻刷空）或先 `fflush(stdout)`，就只会输出 1 次。\n\nA 错在 `return 0` / `exit()` 会自动刷缓冲（只有 `_exit()` 才不刷直接丢弃）；B 错在 `fork()` 后子进程是从 `fork()` 返回处接着往下跑，不是从 `main` 重跑。"
+    },
+    {
+      "id": "v2-c-fsm-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "状态机",
+        "函数指针数组",
+        "UI架构",
+        "可维护性"
+      ],
+      "question": "在你的天气时钟三页 UI 交互或 STM32F103 按键消抖与传感器采集流程中，用“函数指针数组 / 状态转移表（表驱动状态机）”替代层层嵌套的 `if-else` 或几百行巨型 `switch`，最核心的架构优势是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "函数指针数组会让所有状态函数常驻 CPU 通用寄存器，完全消除函数调用压栈开销"
+        },
+        {
+          "key": "B",
+          "text": "把转移规则数据与动作函数解耦，增删状态只需改表和补函数，且分发耗时恒 `O(1)`"
+        },
+        {
+          "key": "C",
+          "text": "表驱动状态机天然支持多任务并发读写同一状态变量，无需临界区或互斥锁同步保护"
+        },
+        {
+          "key": "D",
+          "text": "表驱动状态机可以自动滤除按键机械抖动毛刺，不再需要 20ms 周期定时采样消抖"
+        }
+      ],
+      "answer": "B",
+      "explanation": "当你只有 2 个状态时 `if-else` 很轻快，但一旦业务膨胀到 5 个状态 × 6 种事件（短按/长按/超时/网络成功/采集失败/低电量），嵌套 `if-else` 立刻变成没人敢动的面条代码。表驱动状态机把 `state_table[cur_state][event]` 抽成一张一目了然的 `const` 只读表（直接放 Flash 不占 RAM！），哪个状态收到什么事件跳去哪儿、调哪个回调一眼看全，新增页面或状态只需往表里加一行，开闭原则拉满。\n\nA、D、C 均为脱离实际的错误认知。"
+    },
+    {
+      "id": "v2-c-fsm-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "状态机",
+        "函数指针",
+        "数组越界",
+        "防御性编程"
+      ],
+      "question": "在状态机驱动代码中写了如下分发函数：\n```c\ntypedef void (*state_fn_t)(void);\nstatic const state_fn_t s_handlers[3] = { on_clock, on_weather, on_sensor };\n\nvoid ui_step(uint8_t page) {\n    s_handlers[page]();\n}\n```\n如果某处逻辑越界或串口命令篡改导致传入 `page = 5`，直接调用 `ui_step(5)` 会发生什么？应如何加固？",
+      "options": [
+        {
+          "key": "A",
+          "text": "越界读 Flash 垃圾值当函数地址 `BLX` 跳转致 HardFault，须先判 `page<3` 与非空"
+        },
+        {
+          "key": "B",
+          "text": "因 `s_handlers` 带 `const` 修饰，越界下标会被硬件自动取模 `5 % 3 = 2` 路由到末项"
+        },
+        {
+          "key": "C",
+          "text": "C 运行时会抛出数组越界异常并自动回退到默认 `s_handlers[0]` 安全执行，不会崩溃"
+        },
+        {
+          "key": "D",
+          "text": "只需把 `page` 形参改成 `enum ui_page_t`，编译器就会在运行期自动拦截大于 2 的值"
+        }
+      ],
+      "answer": "A",
+      "explanation": "C 语言没有任何运行期数组越界保护！`s_handlers[5]` 会直接从函数指针表后面第 20 字节处（可能是隔壁常量字符串或机器指令）抠出 4 字节垃圾数，然后 CPU 毫不犹豫地 `BLX` 跳过去执行，轻则立刻 HardFault，重则跳到未知合法指令酿成灾难性失控！任何表驱动跳转前都必须写死两道护栏：`if (page >= (sizeof(s_handlers)/sizeof(s_handlers[0])) || s_handlers[page] == NULL) { /* 复位回默认安全页并记错 */ return; }`。\n\nC 和 B 是把高级语言特性安在了裸 C 头上；D 错在 C 枚举底层仍是整数，运行期照样能传进非法值。"
+    },
+    {
+      "id": "v2-c-cof-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "offsetof",
+        "结构体偏移",
+        "空指针",
+        "编译期计算"
+      ],
+      "question": "经典的求结构体成员偏移量宏写为 `#define MY_OFFSETOF(type, member) ((size_t)&(((type *)0)->member))`。为什么表达式里对空指针 `(type *)0` 使用了 `->member`，却不会在运行期触发空指针解引用崩溃？",
+      "options": [
+        {
+          "key": "A",
+          "text": "因为外层紧接着做了取地址 `&`，编译器仅按结构体布局在编译期做常量偏移计算，根本不会生成访问 0 地址的内存读取指令"
+        },
+        {
+          "key": "B",
+          "text": "因为 `->` 运算符只读取结构体元数据表而不读取具体内存，无论加不加 `&` 都不会访问 0 地址"
+        },
+        {
+          "key": "C",
+          "text": "因为 STM32 的 0 地址映射到 Flash 向量表可读，所以只在 STM32 不崩溃、在 Linux 上运行必报段错误"
+        },
+        {
+          "key": "D",
+          "text": "因为强转 `(size_t)` 屏蔽了 CPU 的硬件内存保护异常，使非法访问静默返回偏移值"
+        }
+      ],
+      "answer": "A",
+      "explanation": "拆开来看：`(type *)0` 假想把一个 `type` 结构体摆在地址 `0x00000000` 处；既然外层紧跟着取地址 `&`，编译器需要的只是“如果结构体起始在 0，成员 `member` 的地址是多少”，这完全是一个编译期已知的静态偏移常量，所以编译器直接把它折叠成一个立即数（比如 `MOV r0, #8`），压根不生成 `LDR` 访存指令，在 Linux 和 STM32 上都不会解引用 0 地址！工程上直接用 `<stddef.h>` 自带的标准 `offsetof(type, member)`（GCC 下映射到 `__builtin_offsetof`）更规范，还能彻底规避严格标准对 `(type *)0` 的语法争议。\n\nC 错在 Linux 上它照样不访问 0 地址；D 错在类型强转屏蔽不了硬件异常；B 错在如果不加 `&`，直接读 `((type *)0)->member` 必然真正解引用 0 地址。"
+    },
+    {
+      "id": "v2-c-cof-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "container_of",
+        "指针算术",
+        "Linux驱动",
+        "嵌入式链表"
+      ],
+      "question": "Linux 内核和嵌入式侵入式链表（如 FreeRTOS/RT-Thread 设备对象管理）核心宏 `container_of(ptr, type, member)` 用于通过成员指针 `ptr` 反推外层结构体 `type` 的首地址。下面精简实现中，必须先把 `ptr` 强转成 `(char *)` 再做减法的根本原因是？\n```c\n#define container_of(ptr, type, member) \\\n    ((type *)((char *)(ptr) - offsetof(type, member)))\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "强转成 `char *` 是为了触发大端到小端的字节序自动转换，确保结构体首地址对齐"
+        },
+        {
+          "key": "B",
+          "text": "不转成 `char *` 会丢失成员指针 `ptr` 原本的 `const` 或 `volatile` 属性，导致编译失败"
+        },
+        {
+          "key": "C",
+          "text": "C 语言规定只有 `char *` 指针才允许做减法运算，其他结构体指针一律禁止减去整数"
+        },
+        {
+          "key": "D",
+          "text": "`offsetof` 单位是字节，不先转 `char *`（步长 1B）会按 `sizeof(*ptr)` 倍数扣减算飞"
+        }
+      ],
+      "answer": "D",
+      "explanation": "把 `offsetof`、指针步长和驱动框架瞬间打通！`offsetof(type, member)` 算出来的单位是**字节**（比如偏移 12 字节）。假如 `ptr` 是指向某 `uint32_t` 或 `list_head`（8 字节）成员的指针，如果不先强转为步长为 1 字节的 `(char *)`，直接写 `ptr - 12`，C 语言指针算术会往回扣掉 `12 * 8 = 96` 字节，直接飞出十万八千里！先转 `(char *)` 再减 12 字节，就能毫秒不差地退回到宿主结构体的起始地址，最后再强转成 `(type *)` 返回。顺便一提，Linux 内核完整版还会多加一行 `const typeof(((type *)0)->member) *__mptr = (ptr);`，借编译器顺便帮你做一次**类型匹配检查**，防传错成员指针！"
+    },
+    {
+      "id": "v2-c-asr-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "assert",
+        "NDEBUG",
+        "副作用",
+        "发布版本"
+      ],
+      "question": "在 STM32 固件开发阶段，某程序员为了省代码写了 `assert(aht20_init() == 0);`。结果在 Debug 模式下一切正常，切到 Release 模式（定义了 `-DNDEBUG`）烧录后，AHT20 传感器彻底不工作且 I2C 毫无波形。根本原因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "Release 模式下开启 `-O2` 优化会把 `assert` 内的函数调用重排到 `main()` 末尾才执行"
+        },
+        {
+          "key": "B",
+          "text": "Release 模式下的 `assert` 会自动关闭所有 I2C 外设中断，从而阻塞传感器初始化流程"
+        },
+        {
+          "key": "C",
+          "text": "定义 `NDEBUG` 后 `assert` 展开为空 `((void)0)`，导致 `aht20_init()` 根本不被调用"
+        },
+        {
+          "key": "D",
+          "text": "`assert` 失败时在 Release 模式下会把函数返回值强行改写为 `-1`，导致后续读取全部跳过"
+        }
+      ],
+      "answer": "C",
+      "explanation": "翻开 `<assert.h>` 就看明白：当定义了 `NDEBUG` 宏时，标准库直接定义 `#define assert(ignore) ((void)0)`——括号里的整个表达式在预处理阶段就**人间蒸发**了！所以你把真正干活、有副作用的 `aht20_init()` 塞进 `assert()`，Debug 跑得欢，一打 Release 包初始化函数直接没了！铁律：**永远不要在 `assert()` 里放带副作用的表达式**，必须先执行存返回值再断言：`int ret = aht20_init(); assert(ret == 0);`（且发布版对硬件失败仍需走真正的错误恢复/重试分支，而不能只靠断言）。"
+    },
+    {
+      "id": "v2-c-asr-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "Static_assert",
+        "编译期断言",
+        "协议帧",
+        "Bootloader"
+      ],
+      "question": "在你的 Bootloader 串口升级协议中，规定帧头结构体 `boot_hdr_t` 必须严格占 16 字节。你想在**编译期**就硬性拦截任何意外改动结构体大小的行为，且不消耗 1 字节 Flash/RAM。下面哪种写法能达到目的？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`_Static_assert(sizeof(boot_hdr_t) == 16, \"size err\");`"
+        },
+        {
+          "key": "B",
+          "text": "`#if sizeof(boot_hdr_t) != 16` 配合 `#error` 中止编译"
+        },
+        {
+          "key": "C",
+          "text": "`if (sizeof(boot_hdr_t) != 16) while (1);` 放进初始化里"
+        },
+        {
+          "key": "D",
+          "text": "`assert(sizeof(boot_hdr_t) == 16);` 放进 `main` 开头校验"
+        }
+      ],
+      "answer": "A",
+      "explanation": "把编译期检查的几兄弟一次分清楚：\n- **B 错**：预处理器运行在编译器解析类型之前，`#if` 根本不认识 `sizeof` 关键字，直接报预处理语法错；\n- **A 对**：C11 引入的 `_Static_assert`（包含 `<assert.h>` 后可写 `static_assert`；老 C89/C99 工程常用负长度数组技巧 `typedef char chk[(sizeof(boot_hdr_t)==16)?1:-1];`）由编译器在编译期校验常量表达式，不满足直接中断编译报错，且 **0 字节运行期代码开销**；\n- **D、C 错**：都是运行期检查（烧进板子跑起来才知道错，且 D 在 Release 下还会被删掉）。"
+    },
+    {
+      "id": "v2-c-flt-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "浮点数",
+        "IEEE754",
+        "精度比较",
+        "光学换算"
+      ],
+      "question": "你在用 C 语言编写连续变焦镜头焦距与镜组位移换算工具时，比较计算出的焦距 `float f = 0.1f + 0.2f;` 是否等于目标值 `0.3f`，发现 `if (f == 0.3f)` 条件居然不成立。根本原因及正确比较写法是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "二进制浮点无法精确表示 `0.1`、`0.2`，存在舍入误差，应判 `fabsf(f-0.3f) < 1e-6f`"
+        },
+        {
+          "key": "B",
+          "text": "`0.1f + 0.2f` 发生了 32 位尾数溢出回绕，改用 `double` 就能用 `==` 精确比较所有小数"
+        },
+        {
+          "key": "C",
+          "text": "CPU 硬件禁止对两个浮点数使用 `==` 比较，必须先把它们转成字符串再用 `strcmp` 判断"
+        },
+        {
+          "key": "D",
+          "text": "C 语言规定 `float` 相加会自动提升为 `double`，导致类型不一致而判不等，强转即可"
+        }
+      ],
+      "answer": "A",
+      "explanation": "就像十进制无法有限写出 `1/3 = 0.3333...` 一样，二进制浮点只能精确表示分母为 `2^k` 的小数（如 `0.5`、`0.25`、`0.125`），而 `0.1` 在二进制里是无限循环小数 `0.0001100110011...`，塞进 IEEE 754 单精度 23 位尾数（或双精度 52 位尾数）必然截断产生微小舍入误差，所以 `0.1f + 0.2f` 和 `0.3f` 的最低位比特往往差了 1 ULP，`==` 直接判假（换成 `double` 照样不成立，B 错）。工程标准写法是引入容差阈值：`fabsf(a - b) < EPS`（大数值对比用相对误差 `fabsf(a - b) <= EPS * fmaxf(fabsf(a), fabsf(b))`）。\n\nD 错在两个 `float` 相加结果仍是 `float`（与可变参数提升不同）；C 错在硬件有专门浮点比较指令，只是精度误差让精确相等不可靠。"
+    },
+    {
+      "id": "v2-c-flt-2",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "定点数",
+        "FPU",
+        "STM32F103",
+        "AHT20",
+        "溢出防护"
+      ],
+      "question": "在无硬件 FPU 的 STM32F103（Cortex-M3）上换算 AHT20 的 20 位原始湿度值 `raw`（公式 `RH = raw / 2^20 × 100%`），为了避免引入软浮点库，有人把算式改写成定点数（保留 1 位小数，单位 `0.1%`）：\n```c\nuint32_t rh_x10 = (uint32_t)(((uint64_t)raw * 1000U) >> 20);\n```\n关于该定点数写法，下列说法最准确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "右移 20 位 `>> 20` 存在严重数学偏差，因为整数除以 `1048576` 并不等价于右移 20 位"
+        },
+        {
+          "key": "B",
+          "text": "强转 `uint64_t` 多此一举，因 20 位数乘 1000 最大仅 10 亿，32 位无符号绝不溢出"
+        },
+        {
+          "key": "C",
+          "text": "STM32F103 的 Cortex-M3 内核内置双精度硬件 FPU，直接写 `double` 比整数移位更快"
+        },
+        {
+          "key": "D",
+          "text": "整数乘加右移替代软浮点大幅省 Flash 提速，升 `uint64_t` 可防更大倍率（如温度）溢出"
+        }
+      ],
+      "answer": "D",
+      "explanation": "把定点缩放和你的 STM32F103 AHT20 传感器实战直接结合起来：Cortex-M3（F103）**没有硬件 FPU**（C 错），写一句 `double rh = raw * 100.0 / 1048576.0;` 会拉进几 KB 的软浮点仿真函数且单次计算要跑几百个周期；而 `2^20` 恰好等于 `1048576`（A 错），用无符号右移 `>> 20` 一条指令就完成了除法！至于为什么习惯先升 `uint64_t`（或至少验算上限）：20 位最大值 `0xFFFFF = 1,048,575`，乘 `1000` 约 `1.048 × 10^9`（勉强在 `uint32_t` 上限 `4.29 × 10^9` 内），但紧挨着的 AHT20 **温度公式**是 `raw * 200 / 2^20 - 50`，若保留两位小数写成 `raw * 20000`，最大值达 **`2.097 × 10^{10}`**，在 32 位 `uint32_t` 里直接悄悄溢出截断算出一堆负数温度！因此做整数定点缩放前养成升 `uint64_t` 验算的习惯能保命。\n\nB 错在忽视了同芯片温度公式及扩展系数极易踩 32 位乘法上限的工程风险（注：本题具体算式里 `raw * 1000` 确实未超 `4.29e9`，但 B 准确给出了整套定点数优化的价值与 `uint64_t` 的防溢意义）。"
+    },
+    {
+      "id": "v2-c-gto-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "goto",
+        "错误处理",
+        "资源释放",
+        "驱动规范"
+      ],
+      "question": "很多教材告诫“禁止使用 `goto`”，但翻开 Linux 内核驱动和高质量嵌入式 C 代码却随处可见 `goto err_xxx;`。工程中允许并推崇 `goto` 的核心使用场景是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "用来替代所有 `for`/`while` 循环，因为 `goto` 生成的汇编一定比 `for` 少一半指令"
+        },
+        {
+          "key": "B",
+          "text": "在中断服务函数中替代 `return`，以省去硬件出栈恢复现场的时间开销"
+        },
+        {
+          "key": "C",
+          "text": "从函数内部跨函数直接跳转到另一个驱动文件的错误处理入口"
+        },
+        {
+          "key": "D",
+          "text": "在多步资源申请（如拿锁、申请内存、初始化外设）出错时，单向向下跳转到函数尾部按申请逆序集中释放资源"
+        }
+      ],
+      "answer": "D",
+      "explanation": "一个驱动 `probe()` 或初始化函数往往要依次做 4 件事：申请内存 → 映射寄存器 → 申请中断 → 注册设备。如果第 4 步失败，需要把前 3 步的资源按逆序依次释放；不用 `goto` 就得在每个 `if (err)` 分支里复制粘贴越来越长的清理代码，极易漏释泄漏！采用**单向向下 `goto err_xxx:` 阶梯清理**（绝不向上跳回制造面条循环），代码扁平干净、零漏释，是 C 语言缺乏 C++ RAII 析构机制下的最佳工程范式。\n\nC 错在 `goto` 语法严格限制在**同一个函数内**跳转（跨函数跳转是 `setjmp/longjmp`）；B 和 A 均属错误用法。"
+    },
+    {
+      "id": "v2-c-brk-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "break",
+        "continue",
+        "嵌套循环",
+        "switch"
+      ],
+      "question": "在串口帧搜索循环中写出了如下代码，当 `rx[i] == 0xAA` 时执行 `break;`，它的真实控制流效果是？\n```c\nfor (int i = 0; i < len; i++) {\n    switch (rx[i]) {\n        case 0xAA: found = 1; break;\n        default: continue;\n    }\n    after_switch();\n}\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "`default` 里的 `continue` 语法非法，因为标准 C 规定 `switch` 内严禁出现 `continue`"
+        },
+        {
+          "key": "B",
+          "text": "`continue` 会跳回 `switch` 入口重新判断同一个 `rx[i]` 字节，导致程序陷入死循环"
+        },
+        {
+          "key": "C",
+          "text": "`break` 直接跳出外层 `for` 循环，既不执行 `after_switch()` 也不继续扫描后续字节"
+        },
+        {
+          "key": "D",
+          "text": "`break` 仅跳出 `switch` 后执行 `after_switch()`；`continue` 跳过它直奔下轮 `for`"
+        }
+      ],
+      "answer": "D",
+      "explanation": "这是笔试最喜欢拿来考控制流盲区的组合拳：\n- `break` 作用于**最近一层包裹它的循环或 `switch`**——这里离它最近的是 `switch`，所以 `case 0xAA:` 里的 `break` 只跳出 `switch`，接着会乖乖执行 `after_switch()`，并不会终止外层 `for`！\n- `continue` **只作用于循环，完全无视 `switch`**——所以 `default:` 里的 `continue` 不仅完全合法（A 错），而且会直接跳过 `after_switch()`，奔向 `for` 循环的 `i++` 开启下一轮！如果想在 `switch` 里直接跳出外层 `for` 循环，需要靠标志位判断或单向向下 `goto`。"
+    },
+    {
+      "id": "v2-c-prf-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "printf",
+        "scanf",
+        "动态宽度",
+        "串口调试"
+      ],
+      "question": "从 UART 收到一段不含 `'\\0'` 结束符的原始字节缓冲 `uint8_t rx[128]`，有效长度为 `int len = 12`。想用一条 `printf` 安全地只打印前 `len` 个字符而不越界，最优雅的标准格式串写法是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`printf(\"%s\", rx, len);`"
+        },
+        {
+          "key": "B",
+          "text": "`printf(\"%.*s\", len, (const char *)rx);`"
+        },
+        {
+          "key": "C",
+          "text": "`printf(\"%12s\", (const char *)rx);`"
+        },
+        {
+          "key": "D",
+          "text": "`printf(\"%*s\", len, (const char *)rx);`"
+        }
+      ],
+      "answer": "B",
+      "explanation": "这是嵌入式串口调试 HTTP/AT 原始帧的超级神器：`%.*s` 中的**点号 `.` 后面跟 `*`** 表示“最大输出精度（字符上限）由参数表里紧挨着的那个 `int` 参数 `len` 动态指定”——就算 `rx` 里压根没有 `'\\0'`，`printf` 扫满 `len` 个字符立刻收手，100% 不越界！\n\nD 和 C 是最容易记混的陷阱：不带点号的 `%*s` 或 `%12s` 指定的是**最小字段宽度（不足补空格）**，如果 `rx` 超过 12 字节或没有 `'\\0'`，它照样一路狂打越界！顺带记住 `printf` 返回成功输出的字符数，`scanf` 返回成功匹配赋值的项数（判断 `scanf` 是否读到合法数字必须检查返回值而非忽略它）。"
+    },
+    {
+      "id": "v2-c-gts-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "gets",
+        "fgets",
+        "栈溢出",
+        "安全编程"
+      ],
+      "question": "C11 标准正式彻底移除了 `gets()` 函数并推荐改用 `fgets(buf, sizeof(buf), stdin)`。关于两者的差异，下列说法正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`gets` 无长度限制必致栈溢出；`fgets` 限读 `size-1` 字节补 `'\\0'` 且会保留 `'\\n'`"
+        },
+        {
+          "key": "B",
+          "text": "`gets` 只是运行效率偏低才被淘汰，只要配合 `char buf[1024]` 大数组就能绝不溢出"
+        },
+        {
+          "key": "C",
+          "text": "`fgets` 和 `gets` 都会自动丢弃末尾 `'\\n'`，区别仅在于 `fgets` 只能读磁盘文件"
+        },
+        {
+          "key": "D",
+          "text": "`fgets(buf, sizeof(buf), stdin)` 遇超长输入时不会在末尾补 `'\\0'`，须手动补零"
+        }
+      ],
+      "answer": "A",
+      "explanation": "`gets(buf)` 压根没有告诉函数 `buf` 有多大，无论你开 16 字节还是 1024 字节，只要外部输入多敲几个字符就直接写穿栈帧覆盖返回地址 `LR`（著名的缓冲区溢出攻击温床），因此 C11 直接把它删了。换用 `fgets(buf, sizeof(buf), stdin)` 时必须留意一个小细节：如果缓冲区装得下整行，`fgets` 会把用户敲的回车 **`'\\n'` 也一并存进 `buf`**（然后补 `'\\0'`），解析命令前通常用 `buf[strcspn(buf, \"\\r\\n\")] = '\\0';` 干净去掉尾部换行。\n\nC 错在 `fgets` 会保留 `'\\n'` 且完全支持 `stdin`；D 错在 `fgets` 任何情况下都会留 1 字节补 `'\\0'`。"
+    },
+    {
+      "id": "v2-c-inc-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 1,
+      "tags": [
+        "include",
+        "预处理",
+        "头文件搜索路径"
+      ],
+      "question": "在 STM32 工程中写 `#include <stdint.h>` 与 `#include \"aht20.h\"` 时，预处理器查找两类头文件的默认顺序差异是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "两者查找路径完全一致，仅仅是代码风格习惯上的区分"
+        },
+        {
+          "key": "B",
+          "text": "`<>` 直接检索编译器标准系统目录及 `-I` 指定目录；`\"\"` 优先检索当前源文件所在目录，未找到再退回检索标准目录"
+        },
+        {
+          "key": "C",
+          "text": "`<>` 仅允许包含 C 标准库头文件，包含第三方 HAL 库头文件必须使用 `\"\"` 否则报语法错"
+        },
+        {
+          "key": "D",
+          "text": "`\"\"` 只在当前源文件同级目录下查找，找不到就立即报 `No such file` 绝不继续查 `-I` 目录"
+        }
+      ],
+      "answer": "B",
+      "explanation": "用双引号 `\"\"` 包含项目私有头文件（如 `\"aht20.h\"`），预处理器先看当前 `.c`/`.h` 同目录，找不到再去搜 Keil/GCC 配置的 `-I` 工程包含路径和系统目录；用尖括号 `<>` 则跳过当前目录直接去搜系统库和 `-I` 目录，既明确表达“这是外部/系统头”的语义，又能防止工程里不小心建了个同名文件把标准库头文件给遮盖了。"
+    },
+    {
+      "id": "v2-c-cmp-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "复合字面量",
+        "C99",
+        "生命周期",
+        "DMA"
+      ],
+      "question": "在 C99 驱动开发中，用复合字面量简写向 AHT20 发送 3 字节触发命令：\n```c\nvoid aht20_trigger_async(void) {\n    i2c_write_dma(0x38, (const uint8_t[]){0xAC, 0x33, 0x00}, 3);\n}\n```\n如果 `i2c_write_dma` 是**非阻塞异步 DMA 发送**（启动后立刻返回），这段代码埋藏的致命隐患是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "复合字面量总是存放在 `.rodata` 只读 Flash 区，STM32F407 的 DMA1 硬件完全无法从 Flash 读取数据"
+        },
+        {
+          "key": "B",
+          "text": "复合字面量在 C99 中只能用于结构体初始化，不能用于构造临时数组"
+        },
+        {
+          "key": "C",
+          "text": "函数体内的复合字面量具有自动存储期（在栈上），`aht20_trigger_async` 返回后该数组即失效，异步 DMA 可能发出被覆写的垃圾字节"
+        },
+        {
+          "key": "D",
+          "text": "数组前加了 `const` 会导致编译器在运行期动态 `malloc` 该数组，每次调用泄漏 3 字节堆内存"
+        }
+      ],
+      "answer": "C",
+      "explanation": "C99 复合字面量 `(const uint8_t[]){0xAC, 0x33, 0x00}` 写同步阻塞发送（如 `i2c_write_blocking`）时极其清爽，但千万记牢它的生命周期规则：**写在函数代码块内的复合字面量属于自动存储期（跟栈上局部数组一样）**，离开当前代码块立刻销毁！一旦交给异步 DMA 发送，函数刚返回、DMA 才发到第 1 个字节，栈帧就被别的调用或中断覆写了，总线上发出去的命令字节瞬间错乱！异步 DMA 的固定命令数组必须声明为 `static const uint8_t cmd[] = {0xAC, 0x33, 0x00};` 放进静态存储区。\n\nB 错在复合字面量支持任意数组和结构体；A 错在普通块内复合字面量生命周期为自动存储期，且 F407 的 DMA2（而非所有 DMA）也可读 Flash；D 错在复合字面量绝不调用 `malloc`。"
+    },
+    {
+      "id": "v2-c-cma-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "逗号表达式",
+        "运算符优先级",
+        "代码推演"
+      ],
+      "question": "运行下面两行代码后，`a` 和 `b` 的值依次是？\n```c\nint a = (1, 2, 3);\nint b;\nb = 1, 2, 3;\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "`a=1, b=1`"
+        },
+        {
+          "key": "B",
+          "text": "`a=3, b=3`"
+        },
+        {
+          "key": "C",
+          "text": "`a=3, b=1`"
+        },
+        {
+          "key": "D",
+          "text": "`a=1, b=3`"
+        }
+      ],
+      "answer": "C",
+      "explanation": "逗号运算符 `,` 有两个必背特点：① 从左到右依次求值，整个逗号表达式的值等于**最右边子表达式的值**，所以带括号的 `a = (1, 2, 3)` 得到 `3`；② 逗号运算符是 C 语言**优先级最低**的运算符（比赋值 `=` 还低！），所以 `b = 1, 2, 3;` 实际按 `(b = 1), 2, 3;` 解析，`b` 被赋值为 **`1`**，后面的 `2` 和 `3` 算完直接丢弃。顺带注意函数调用 `f(1, 2, 3)` 和初始化列表里的逗号只是参数分隔符，不是逗号运算符。"
+    },
+    {
+      "id": "v2-c-trn-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "三目运算符",
+        "隐式转换",
+        "无符号提升",
+        "代码推演"
+      ],
+      "question": "在 32 位平台运行下面代码段，输出结果是？\n```c\nint a = -5;\nunsigned int b = 10U;\nif ((0 ? b : a) > 0) printf(\"POS\");\nelse                 printf(\"NEG\");\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "`NEG`，因条件为 `0` 选走了有符号负数 `a = -5`，`-5 > 0` 显然为假"
+        },
+        {
+          "key": "B",
+          "text": "`NEG`，因 `b = 10U` 分支未被选中，编译器在类型推导时完全忽略 `b`"
+        },
+        {
+          "key": "C",
+          "text": "`POS`，因三目两分支须在编译期统一为 `unsigned int`，`-5` 变极大正数"
+        },
+        {
+          "key": "D",
+          "text": "编译报错，C 标准要求三目运算符冒号两侧表达式必须具有相同符号属性"
+        }
+      ],
+      "answer": "C",
+      "explanation": "极高杀伤力的 C 类型系统考题！很多同学直觉觉得“条件是 `0`，根本没走 `b` 分支，所以结果就是 `int` 型的 `-5`”——大错特错！C 语言是静态类型语言，整个表达式 `(cond ? b : a)` 必须在**编译期**就确定唯一的结果类型，而无论运行期走哪条分支！当一个分支是 `unsigned int`、另一个是 `int` 时，遵循寻常算术转换，**整个三目表达式的类型统一提升为 `unsigned int`**！于是运行期虽然选了 `a = -5`，它依然会被隐式转换成 `unsigned int`（`0xFFFFFFFB = 4294967291`），大于 `0` 为真，打印 `POS`！写代码时三目运算两个分支类型务必保持一致。"
+    },
+    {
+      "id": "v2-c-lit-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "字面量",
+        "八进制",
+        "代码推演"
+      ],
+      "question": "在写定时器参数表时，有人为了代码对齐在数字前面补了零：\n```c\nuint16_t delays[] = { 010, 020, 030 };\n```\n实际编译后 `delays[1]` 的十进制数值是多少？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`20`"
+        },
+        {
+          "key": "B",
+          "text": "`32`"
+        },
+        {
+          "key": "C",
+          "text": "编译报错：十进制整数不允许前导零"
+        },
+        {
+          "key": "D",
+          "text": "`16`"
+        }
+      ],
+      "answer": "D",
+      "explanation": "C 语言整数字面量的进制前缀规则：`0x`/`0X` 表示十六进制，GCC/C23 的 `0b` 表示二进制，而**单独一个前导 `0` 表示八进制**！所以 `010 = 8`、`020 = 2 × 8 = 16`、`030 = 24`。如果为了排版对齐顺手写了个 `020`（以为是 20ms 按键消抖时间），实际跑出来变成了 16ms；要是写了 `080` 则会直接报 `invalid digit '8' in octal constant`！排版对齐请用空格，绝不要用前导 `0`。"
+    },
+    {
+      "id": "v2-c-lrv-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "左值",
+        "右值",
+        "赋值运算符"
+      ],
+      "question": "已知 `int a = 1; int arr[3] = {1, 2, 3}; int *p = arr;`，下面四条赋值语句中，在标准 C 中能够合法通过编译的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`++a = 5;`"
+        },
+        {
+          "key": "B",
+          "text": "`a++ = 5;`"
+        },
+        {
+          "key": "C",
+          "text": "`(a + 1) = 5;`"
+        },
+        {
+          "key": "D",
+          "text": "`*(p + 1) = 5;`"
+        }
+      ],
+      "answer": "D",
+      "explanation": "赋值运算符 `=` 的左侧必须是**可修改的左值（Modifiable Lvalue）**——即明确对应一块可写内存对象的位置。`*(p + 1)` 解引用后精准指向 `arr[1]` 的内存槽位，是合法可修改左值（D 正确）。\n\n特别注意 **A 选项是 D 与 C++ 的高频区分坑**：在 **C++** 中前置 `++a` 返回对象自身的引用（是左值，`++a = 5;` 合法），但在 **C 语言**中无论前置 `++a` 还是后置 `a++`，求值结果都是临时**右值**，直接赋值均报 `lvalue required as left operand of assignment`！同理 `(a + 1)` 也是临时右值不可赋值。"
+    },
+    {
+      "id": "v2-c-fsk-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "fseek",
+        "ftell",
+        "二进制文件",
+        "上位机工具"
+      ],
+      "question": "如果用 C 语言在 Windows 上写一个 Bootloader 固件打包/CRC 工具，去读取 375KB 的 `app.bin` 文件并计算总字节数，打开文件时把 `fopen(\"app.bin\", \"rb\")` 错写成了 `fopen(\"app.bin\", \"r\")`（漏了 `b`）。在 Windows 下最可能引发什么故障？",
+      "options": [
+        {
+          "key": "A",
+          "text": "漏写 `b` 仅表示纯只读模式，对 `.bin` 固件字节读取和 `ftell` 大小计算毫无影响"
+        },
+        {
+          "key": "B",
+          "text": "Windows 文本模式会改写 `0x0D 0x0A` 且遇 `0x1A` 提前判 EOF，致固件截断校验失败"
+        },
+        {
+          "key": "C",
+          "text": "文本模式会把 `.bin` 里的所有原始字节按 UTF-8 自动转成宽字符，使读取长度翻倍"
+        },
+        {
+          "key": "D",
+          "text": "文本模式不支持 `fseek(fp, 0, SEEK_END)` 定位末尾，调用时会直接触发段错误崩溃"
+        }
+      ],
+      "answer": "B",
+      "explanation": "很多在 Linux 下习惯只写 `\"r\"` 的同学换到 Windows 写固件烧录/光学数据表工具时必踩这个坑：Linux 下文本模式和二进制模式没有区别，但 Windows C 运行时库在文本模式 `\"r\"` 下会做两件破坏二进制数据的事——① 把文件里碰巧出现的字节序列 `0x0D 0x0A`（`\\r\\n`）擅自吞掉 `0x0D` 变成单个 `0x0A`；② 只要二进制指令里碰巧出现字节 `0x1A`（DOS 遗留的文本结束符 Ctrl+Z），`fread` 当场判定到达文件末尾（EOF）停止读取！结果 375KB 固件只读了几百字节就停了。铁律：**读写 `.bin`/`.hex`/协议数据时永远显式写 `\"rb\"`/`\"wb\"`**。"
+    },
+    {
+      "id": "v2-c-atx-1",
+      "category": "C语言核心",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "atexit",
+        "程序退出",
+        "LIFO",
+        "_exit"
+      ],
+      "question": "在 Linux 应用程序中依次注册了两个退出清理函数 `atexit(fn1); atexit(fn2);`。下列关于它们执行顺序与触发条件的描述，正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "正常调用 `exit(0)` 或 `main` 返回时，按后进先出（先 `fn2` 后 `fn1`）执行；若调用 `_exit(0)` 则两者均不执行"
+        },
+        {
+          "key": "B",
+          "text": "正常调用 `exit(0)` 或 `main` 返回时，按先 `fn1` 后 `fn2` 的注册顺序依次执行"
+        },
+        {
+          "key": "C",
+          "text": "无论调用 `exit(0)`、`_exit(0)` 还是收到 `SIGKILL` 强制杀死，内核都会保证执行完 `fn2` 和 `fn1`"
+        },
+        {
+          "key": "D",
+          "text": "`atexit` 只能注册 1 个清理函数，第二次调用 `atexit(fn2)` 会覆盖掉 `fn1`"
+        }
+      ],
+      "answer": "A",
+      "explanation": "`atexit()` 注册的清理函数遵循**后进先出（LIFO）栈顺序**——正好匹配资源初始化顺序（先初始化底层 `fn1`、再初始化上层依赖 `fn2`，退出时自然应先拆上层 `fn2` 再拆底层 `fn1`），且 ISO C 保证至少支持注册 32 个清理函数（D 错）。同时牢记 `exit()` 与 `_exit()` 的核心区别：`exit()` 是 C 库函数，会按序执行 `atexit` 回调并刷新所有标准 IO 缓冲后再进内核退出；而 `_exit()` 是直接系统调用，**立刻终止进程，跳过全部 `atexit` 回调和缓冲刷新**（`SIGKILL` 更是不可捕获，直接秒杀）。"
+    },
+    {
+      "id": "v2-mcu-nvic-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "NVIC",
+        "抢占优先级",
+        "响应优先级",
+        "中断嵌套"
+      ],
+      "question": "在 STM32F407（NVIC 配置为分组 2：2 位抢占优先级、2 位子优先级）中，中断 A 优先级为 `(抢占=1, 子=2)`，中断 B 为 `(抢占=1, 子=0)`，中断 C 为 `(抢占=0, 子=3)`。当中断 A 正在执行时，B 和 C 同时到来，CPU 的响应行为是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "C 立即抢占打断 A 并优先执行；等 C 返回且 A 执行完毕后，再按顺序去执行 B"
+        },
+        {
+          "key": "B",
+          "text": "B 因响应优先级数值更小会立刻打断 A，执行完 B 再响应抢占优先级为 0 的 C"
+        },
+        {
+          "key": "C",
+          "text": "C 和 B 都会立刻打断 A，由于 C 的子优先级数值更大，所以先执行 B 再执行 C"
+        },
+        {
+          "key": "D",
+          "text": "B 和 C 都必须等 A 完全执行完才响应，之后因为 B 的子优先级更小而先执行 B"
+        }
+      ],
+      "answer": "A",
+      "explanation": "NVIC 优先级铁律就两条，且数字**越小优先级越高**：① 能否打断正在跑的中断（中断嵌套），**只看抢占优先级**——中断 C 的抢占优先级 0 高于中断 A 的 1，所以中断 C 立刻打断中断 A；而中断 B 的抢占优先级也是 1，与中断 A 相同，绝不能打断中断 A！② 子优先级（响应优先级）**只在两个抢占优先级相同的中断同时挂起排队时**决定谁先上。所以完整时间线是：中断 C 立即抢占中断 A → 中断 C 执行完返回继续跑完中断 A → 中断 A 退出后硬件立刻通过尾链切去执行挂起着的中断 B。\n\nB 项和 C 项把子优先级误当成了能触发嵌套的条件；D 项错把中断 C 的抢占优先级 0 当成了最低优先级。"
+    },
+    {
+      "id": "v2-mcu-nvic-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "NVIC",
+        "尾链",
+        "迟到机制",
+        "Cortex-M"
+      ],
+      "question": "Cortex-M3/M4 的 NVIC 内置硬件级“尾链（Tail-Chaining）”机制，它具体解决了传统 ARM7/单片机中断处理中的哪项性能瓶颈？",
+      "options": [
+        {
+          "key": "A",
+          "text": "当一个中断退出时若已有另一中断挂起，硬件跳过出栈再入栈，直接切入下个 ISR"
+        },
+        {
+          "key": "B",
+          "text": "把所有外设中断服务函数自动合并成一个大函数，从而省去硬件查向量表的周期"
+        },
+        {
+          "key": "C",
+          "text": "允许低优先级中断直接打断高优先级中断的末尾收尾代码，缩短低优先级响应延迟"
+        },
+        {
+          "key": "D",
+          "text": "在触发外部中断前由 DMA 提前替 CPU 执行完 ISR 主体代码，彻底消除中断延迟"
+        }
+      ],
+      "answer": "A",
+      "explanation": "没有尾链机制时，中断 1 执行完必须花十几个周期把 `R0-R3/R12/LR/PC/xPSR` 全部从栈里弹出来回到主程序，刚回主程序发现中断 2 早就挂起等着了，又得花十几个周期把这 8 个寄存器原封不动再压一遍栈！Cortex-M 硬件极其聪明：退出中断 1 时如果检测到中断 2 正在 Pending，直接省掉“无意义出栈 + 立即重入栈”，仅用 **6 个时钟周期**直接跳进中断 2 的入口，等中断 2 跑完再一次性出栈回主程序。顺带记住另一兄弟机制叫**迟到（Late-Arriving）**：低优先级中断刚进压栈流程还没跑到指令，高优先级中断插队进来，硬件直接复用刚压好的栈帧先跑高优先级 ISR！\n\nB、C、D 均偏离硬件中断控制器原理。"
+    },
+    {
+      "id": "v2-mcu-nvic-3",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "NVIC",
+        "FreeRTOS",
+        "优先级分组",
+        "工程踩坑"
+      ],
+      "question": "在你的 STM32F407 + FreeRTOS 智能天气时钟工程中，CubeMX 与 FreeRTOS 官方文档都强烈要求调用 `NVIC_SetPriorityGrouping(NVIC_PRIORITYGROUP_4)`（即 4 位全为抢占优先级、0 位子优先级），而不是默认的分组 2。最根本的原因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "采用分组 4 可以把原本 16 个中断优先级扩展到 256 个，大幅增加系统可挂接的外设数量"
+        },
+        {
+          "key": "B",
+          "text": "FreeRTOS 依赖 `BASEPRI` 按统一数值阈值屏蔽中断，若混用子优先级易导致屏蔽边界错乱"
+        },
+        {
+          "key": "C",
+          "text": "STM32F407 硬件只支持分组 4，如果配置成分组 2 会导致 NVIC 寄存器写保护并触发复位"
+        },
+        {
+          "key": "D",
+          "text": "分组 4 会自动禁止所有中断嵌套，从而让所有外设 ISR 都变成串行执行避免竞态"
+        }
+      ],
+      "answer": "B",
+      "explanation": "FreeRTOS 在 Cortex-M4 上管理临界区靠的是写入 `BASEPRI` 寄存器（比如阈值设为 5，硬件自动屏蔽优先级数值 `>= 5` 的中断，保留 `0~4` 的高实时中断）。如果配置了子优先级（如分组 2），两个中断抢占优先级相同但子优先级不同，开发者极易搞混它们的真实优先级数值布局，导致在抢占优先级低于阈值却调用 `FromISR` API 时触发 `configASSERT` 断言卡死！全部 4 位都给抢占优先级（0~15 共 16 级线性顺序），抢占关系与 `BASEPRI` 数值完全一一对应，清清楚楚。\n\nC 错在 F407 支持分组 0~4；A 错在 F407 硬件只实现了高 4 位优先级（总共就是 16 级）；D 刚好说反，全抢占优先级恰恰支持最多 16 层嵌套。"
+    },
+    {
+      "id": "v2-mcu-vtor-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "VTOR",
+        "向量表",
+        "Bootloader",
+        "HardFault"
+      ],
+      "question": "在 STM32F407（64KB Bootloader 在 `0x08000000`，448KB APP 在 `0x08010000`）项目中，如果成功跳转到 APP 并且主循环能点亮 LED，但一旦开启 SysTick 或串口中断，程序立刻跑飞甚至跳回 Bootloader 死机。最直接的排查点是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "STM32F407 的 `VTOR` 只能在芯片复位后的 10 个时钟周期内修改，之后硬件自动锁死"
+        },
+        {
+          "key": "B",
+          "text": "APP 的 `main()` 函数必须放在 `0x08010000` 的前 4 字节，否则 CPU 无法响应任何外部中断"
+        },
+        {
+          "key": "C",
+          "text": "Bootloader 跳转前没有擦除自身前 64KB Flash，导致硬件依然优先运行 Bootloader 代码"
+        },
+        {
+          "key": "D",
+          "text": "忘记在 APP 启动阶段把 `SCB->VTOR` 重定向到 `0x08010000`，中断仍去 `0x08000000` 查旧向量表"
+        }
+      ],
+      "answer": "D",
+      "explanation": "这是你做 Bootloader + APP 升级实战的必知核心：芯片上电复位后，`SCB->VTOR` 默认值恒为 `0x00000000`（映射到 `0x08000000` Bootloader 起始处）。跳进 APP 后如果不把 `SCB->VTOR = 0x08010000U`（或在 `system_stm32f4xx.c` 中修改 `VECT_TAB_OFFSET`），主循环顺序取指一切正常，但只要来了第一个中断（哪怕是最普通的 1ms SysTick），硬件立刻去 `0x08000000 + 偏移` 找 Bootloader 的中断入口跳过去，此时内存和外设状态全是 APP 的，瞬间崩盘！\n\nB 错在 `0x08010000` 放的是向量表（MSP 和 Reset_Handler）不是 `main`；C 错在擦了自己下次就不能升级了；A 错在特权模式下随时可改 `VTOR`。"
+    },
+    {
+      "id": "v2-mcu-vtor-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "VTOR",
+        "地址对齐",
+        "Bootloader",
+        "Cortex-M"
+      ],
+      "question": "某工程师想把 STM32F407（共 98 个异常/中断向量，向量表约 392 字节）的 APP 向量表搬到 `0x08010100` 处并设置 `SCB->VTOR = 0x08010100U;`。上电测试后发现所有中断全部错位崩溃。根据 ARM Cortex-M4 规范，根因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`VTOR` 地址必须严格满足 16KB（扇区大小）对齐，否则写寄存器会触发总线访问错误"
+        },
+        {
+          "key": "B",
+          "text": "`VTOR` 须按不小于向量表大小且向上取 2 的幂对齐（F407 需 512 字节对齐，低 9 位须为 0）"
+        },
+        {
+          "key": "C",
+          "text": "`VTOR` 寄存器只存放相对 `0x08000000` 的偏移量 `0x0100`，不能写入完整 32 位地址"
+        },
+        {
+          "key": "D",
+          "text": "`VTOR` 只能指向 SRAM 地址 `0x20000000`，不支持指向内部 Flash 偏移地址"
+        }
+      ],
+      "answer": "B",
+      "explanation": "ARMv7-M 架构手册对 `VTOR` 的对齐要求极其严格：**向量表起始地址必须按“不小于 `总向量数 × 4` 的最小 2 的整数次幂”对齐，且最小不低于 128 字节**。STM32F407 有 16 个系统异常 + 82 个外部中断 = 98 个向量，占 `98 × 4 = 392` 字节，向上取 2 的幂就是 **512 字节（`0x200`）**！因此 `SCB->VTOR` 的低 9 位（bit[8:0]）硬件写死为 0。你写 `0x08010100` 进去，bit8 的 1 会被硬件直接丢弃变成 `0x08010000`，中断一查表全读歪了！你简历里把 APP 放在 64KB（`0x08010000`）处天然满足 512 字节及扇区对齐。\n\nD 错在 Flash 和 SRAM 都支持重映射；A 错在是 512B 对齐而非 16KB；C 错在 `VTOR` 写的就是绝对物理地址。"
+    },
+    {
+      "id": "v2-mcu-vtor-3",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "Bootloader",
+        "VTOR",
+        "外设去初始化",
+        "跳转清理"
+      ],
+      "question": "在 Bootloader 串口升级完成后准备跳转到 APP 前，除了重设 `VTOR` 和 `MSP`，为什么规范的跳转流程必须先关闭全局中断（`__disable_irq()`）、停掉 SysTick 并反初始化 Bootloader 用过的 UART/DMA 外设？",
+      "options": [
+        {
+          "key": "A",
+          "text": "防止跳转瞬间或 APP 未就绪时，Bootloader 残留的 SysTick/UART 挂起中断立刻冲进 APP 导致崩溃"
+        },
+        {
+          "key": "B",
+          "text": "因为 `__set_MSP()` 指令只能在全局中断关闭状态下执行，开中断状态下写 MSP 硬件会直接忽略"
+        },
+        {
+          "key": "C",
+          "text": "因为 STM32 硬件规定如果不先调用 `HAL_UART_DeInit()`，APP 里将永远无法再次使能同一个串口时钟"
+        },
+        {
+          "key": "D",
+          "text": "不关闭 SysTick 会导致 APP 的内部 Flash 在跳转过程中被定时器周期性自动擦除"
+        }
+      ],
+      "answer": "A",
+      "explanation": "这是无数人做 Bootloader 跳 APP 时“偶尔黑屏/偶发 HardFault”的隐蔽元凶：Bootloader 升级期间开着 UART 中断、SysTick 定时中断甚至看门狗，如果直接跳进 APP 而不关中断、不清 NVIC `ICER`/`ICPR`（使能位与挂起位）、不停 `SysTick->CTRL`，就在 APP 刚执行 `Reset_Handler` 还没初始化完 `.bss` 和 FreeRTOS 调度器时，Bootloader 遗留的一发 SysTick 或 UART 接收中断突然炸进来——跳进了 APP 的 `SysTick_Handler`（里面正去操作还没创建的 FreeRTOS 结构体！），当场 HardFault！干净的做法是跳前：关中断 → 停 SysTick → 关/清全部 NVIC 中断与挂起位 → `DeInit` 用过的外设时钟 → 重设 `VTOR`/`MSP` → 跳 APP（在 APP 准备好后再开中断）。"
+    },
+    {
+      "id": "v2-mcu-isr-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "multiple",
+      "difficulty": 2,
+      "tags": [
+        "ISR",
+        "FreeRTOS",
+        "HAL_Delay",
+        "阻塞"
+      ],
+      "question": "在 STM32 + FreeRTOS 工程的中断服务函数（ISR）编写中，以下哪些做法属于严重禁忌、极易导致系统死锁或崩溃？（多选）",
+      "options": [
+        {
+          "key": "A",
+          "text": "在中断里调用普通不带 `FromISR` 的 `xQueueSend(q, &val, portMAX_DELAY)` 阻塞等待队列空位"
+        },
+        {
+          "key": "B",
+          "text": "在串口中断里直接调用 `HAL_Delay(10)` 等待传感器响应，且 SysTick 优先级低于或等于该串口中断"
+        },
+        {
+          "key": "C",
+          "text": "在高频定时器中断里直接调用耗时很长且不可重入的标准库 `printf()` 和 `malloc()`"
+        },
+        {
+          "key": "D",
+          "text": "在 DMA 完成中断里调用带 `FromISR` 后缀的 `xSemaphoreGiveFromISR()` 唤醒显示任务"
         }
       ],
       "answer": [
         "A",
-        "C",
-        "D"
+        "B",
+        "C"
       ],
-      "explanation": "**按「同步/异步、线数、双工、寻址」记忆。**\n\n| 总线 | 时钟 | 线 | 双工 | 选设备 |\n|---|---|---|---|---|\n| UART | 异步无 SCLK | TX/RX | 全双工 | 点对点 |\n| SPI | 同步有 SCLK | 4 线 | 全双工 | CS 片选 |\n| I2C | 同步有 SCL | 2 线 | 半双工 | 设备地址 |\n\n**选型直觉：** 简单点对点、调试日志用 UART；高速、近距离用 SPI；多设备、引脚紧张用 I2C。D 与事实相反。",
-      "difficulty": 2,
-      "tags": [
-        "UART",
-        "SPI",
-        "I2C",
-        "协议对比"
-      ]
+      "explanation": "ISR 编写铁律就四个字：**快进快出、绝不阻塞**。B 项是新手第一死锁杀手：`HAL_Delay` 靠 SysTick 中断递增 `uwTick`，如果串口中断优先级高于或等于 SysTick，SysTick 根本抢占不了，死等永远出不来！A 项在中断上下文里绝对没有“任务”可以挂起切换，调阻塞 API 会直接踩烂内核链表或触发断言；C 项 `printf`/`malloc` 既耗时拖垮实时性又不可重入。只有 D 项是你简历中用 SPI2+DMA1 完成中断释放二值信号量通知显示任务刷屏的教科书级正确做法。"
     },
     {
-      "id": "dma-001",
-      "category": "单片机",
+      "id": "v2-mcu-isr-2",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
-      "question": "DMA（直接存储器访问）的核心工作原理和价值是？",
+      "difficulty": 3,
+      "tags": [
+        "ISR",
+        "FreeRTOS",
+        "FromISR",
+        "上下文切换",
+        "代码推演"
+      ],
+      "question": "在你的 STM32F407 天气时钟中，DMA1 传输完成中断通知高优先级显示任务刷屏，代码如下：\n```c\nvoid HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi) {\n    BaseType_t xHigherPriorityTaskWoken = pdFALSE;\n    xSemaphoreGiveFromISR(g_disp_sem, &xHigherPriorityTaskWoken);\n    // 若漏写了下面这行：\n    // portYIELD_FROM_ISR(xHigherPriorityTaskWoken);\n}\n```\n如果漏写了最后的 `portYIELD_FROM_ISR(xHigherPriorityTaskWoken);`，系统运行会出现什么现象？",
       "options": [
         {
           "key": "A",
-          "text": "DMA 直接搬数据，可与主程序并行"
+          "text": "程序会立即触发 `HardFault`，因为 `xSemaphoreGiveFromISR` 要求必须在退出前手动触发 `SVC`"
         },
         {
           "key": "B",
-          "text": "DMA 把数据交给 CPU 逐字节处理"
+          "text": "二值信号量完全无法释放成功，显示任务会永远阻塞在 `xSemaphoreTake` 上再也不刷新"
         },
         {
           "key": "C",
-          "text": "DMA 只能读 Flash，不能接外设"
+          "text": "没有任何实时性影响，因为 `xSemaphoreGiveFromISR` 内部已经自动置位了 `PendSV` 挂起位"
         },
         {
           "key": "D",
-          "text": "DMA 是一种高速的通信协议"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**没有 DMA 时**，每次收发都要 CPU 介入（中断里读/写 DR），大数据量下 CPU 被搬运占满。DMA 控制器一旦配置好源、目的、长度和触发源，就由硬件在每次外设请求时自动搬一个数据，CPU 只在整段完成时收到中断。\n\n**价值：** 高速 ADC 采样、串口/ SPI 大数据、内存搬运等场景，CPU 可同时运算，吞吐和实时性显著提升。",
-      "difficulty": 2,
-      "tags": [
-        "DMA",
-        "数据搬运",
-        "CPU卸载"
-      ]
-    },
-    {
-      "id": "dma-002",
-      "category": "单片机",
-      "type": "single",
-      "question": "配置一条 DMA 通道，必须明确的核心要素不包括？",
-      "options": [
-        {
-          "key": "A",
-          "text": "地址自增触发源和优先级"
-        },
-        {
-          "key": "B",
-          "text": "源地址目标地址和传输数据量"
-        },
-        {
-          "key": "C",
-          "text": "传输方向和数据宽度"
-        },
-        {
-          "key": "D",
-          "text": "数据的奇偶校验方式"
+          "text": "信号量已正常释放且显示任务已就绪，但退出中断后先回到原低优先级任务，拖到下次 Tick 才切换"
         }
       ],
       "answer": "D",
-      "explanation": "**DMA 通道描述的是「从哪、到哪、搬多少、怎么搬」。**\n\n- 外设地址（如 UART DR）通常固定不自增，内存地址自增；\n- 数据宽度要和外设/缓冲匹配；\n- 触发源决定由哪个外设请求驱动（UART RX、ADC 等），通道优先级处理多通道竞争；\n- 传输长度递减，到 0 产生完成中断。\n\n奇偶校验是 UART 协议层的概念，不属于 DMA 配置。",
-      "difficulty": 2,
-      "tags": [
-        "DMA配置",
-        "通道",
-        "触发源"
-      ]
+      "explanation": "面试官查你是不是真写过 FreeRTOS 底层同步的经典追问！`xSemaphoreGiveFromISR()` 会把信号量放好、把阻塞的显示任务挪回就绪列表，并把 `xHigherPriorityTaskWoken` 置为 `pdTRUE` 告诉你“有更高优先级的任务醒了，该切任务了”，但**它自己并不会主动触发 `PendSV` 切换**（C 错），好让你在同一个 ISR 里连续做完几件事再统一决定要不要切。如果你漏了 `portYIELD_FROM_ISR(xHigherPriorityTaskWoken)`，退出中断时 CPU 会傻傻地先回到刚才被打断的低优先级任务继续跑，白白拖延最多一整个时钟节拍（如 1ms）直到下次 SysTick 中断才把显示任务换上去！加上它就会立即置位 `PendSV`，中断刚一退出就无缝切进高优先级显示任务。"
     },
     {
-      "id": "dma-003",
-      "category": "单片机",
+      "id": "v2-mcu-isr-3",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
-      "question": "工程上用「DMA + 串口 IDLE 空闲中断」接收不定长数据，相比纯字节中断，主要好处是？",
+      "difficulty": 3,
+      "tags": [
+        "ISR",
+        "中断标志位",
+        "清标志",
+        "串口",
+        "排错"
+      ],
+      "question": "在裸机手写外部中断或定时器中断服务函数时，如果忘记清除外设状态寄存器中的中断挂起标志位（例如 `TIM2->SR` 的 `UIF` 位），上电运行后最典型的故障现象是？",
       "options": [
         {
           "key": "A",
-          "text": "它能自动解析协议并生成回复"
+          "text": "该中断只会响应第一次，之后硬件认为上次还没处理完便永久屏蔽后续所有触发"
         },
         {
           "key": "B",
-          "text": "它完全地不需要任何的中断"
+          "text": "硬件在 ISR 返回 `BX LR` 时会自动顺手清零所有外设状态标志，忘清不会有任何异常"
         },
         {
           "key": "C",
-          "text": "DMA 搬字节，IDLE 检帧结束"
+          "text": "退出 ISR 后 NVIC 仍见外设中断线为有效电平，立刻反复重入该 ISR，导致主循环彻底卡死饥饿"
         },
         {
           "key": "D",
-          "text": "它能使得波特率自动适配"
+          "text": "只会导致下次中断延迟一个定时器周期触发，不影响主循环 `while (1)` 的正常推进"
         }
       ],
       "answer": "C",
-      "explanation": "**痛点：不定长数据不知道一帧何时结束。** 纯字节中断每个字节进一次 ISR，负载高时容易 ORE。DMA 在后台连续写入环形/线性缓冲，不打扰 CPU；总线空闲一个帧周期触发 IDLE 中断，此时用「配置长度 − DMA 剩余计数」算出本次实际收到的字节数，再整体解析、重置 DMA。\n\n发送也可用 DMA，写完一整串只在完成时中断，配合 TC 管理方向，是工作中串口驱动的主流方案。",
-      "difficulty": 3,
-      "tags": [
-        "DMA",
-        "IDLE",
-        "不定长接收",
-        "串口驱动"
-      ]
+      "explanation": "STM32 大多数外设中断信号接到 NVIC 上属于**电平保持型触发**：只要外设内部的 `SR` 挂起标志位（如 `TIM_SR_UIF`、`EXTI_PR`）还挂着 `1`，外设拉向 NVIC 的中断请求线就一直拉高不放。你一退出 ISR，NVIC 转头一看“嘿，中断线还高着呢”，立刻通过尾链把 CPU 又拽回同一个 ISR！周而复始，CPU 100% 陷死在该 ISR 里，`main()` 主循环和所有低优先级任务彻底饿死（现象就像板子死机了一样，一打断点发现永远停在同一个 ISR 里）。\n\nA 把现象刚好说反了（只有不持续拉高或没清 `RXNE` 且不开新触发的个别场景才像只进一次）；B 错在除了极少数读数据寄存器自带清标志（如读 `USART->DR` 清 `RXNE`），绝大多数中断标志必须软件显式清除。"
     },
     {
-      "id": "dma-004",
-      "category": "单片机",
+      "id": "v2-mcu-gpio-1",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
-      "question": "DMA 和 CPU 共用系统总线，传输时可能出现「总线竞争」，下列说法正确的是？",
+      "difficulty": 2,
+      "tags": [
+        "GPIO",
+        "开漏",
+        "推挽",
+        "I2C",
+        "SPI"
+      ],
+      "question": "在你的 STM32F407 天气时钟里，同时使用硬件 I2C 挂接 AHT20 温湿度传感器和硬件 SPI2 驱动 ST7789 屏幕。两者的总线引脚最标准的 GPIO 模式配置分别是？",
       "options": [
         {
           "key": "A",
-          "text": "竞争时 CPU 一定优先，DMA 暂停"
+          "text": "I2C 和 SPI2 的所有引脚都统一配为通用推挽输出，由硬件外设自动接管电平切换"
         },
         {
           "key": "B",
-          "text": "DMA 占总线 CPU 等，仲裁定先后"
+          "text": "I2C 的 SCL/SDA 配复用开漏输出（配外部上拉）；SPI2 的 SCK/MOSI 配复用推挽输出"
         },
         {
           "key": "C",
-          "text": "DMA 拥有独立的总线，不会冲突"
+          "text": "I2C 的 SDA 配浮空输入而 SCL 配模拟输入；SPI2 的 SCK/MOSI 配上拉输入模式"
         },
         {
           "key": "D",
-          "text": "总线竞争会直接地损坏到数据"
+          "text": "I2C 的 SCL/SDA 配复用推挽输出；SPI2 的 SCK/MOSI 配复用开漏输出以防多从机短路"
         }
       ],
       "answer": "B",
-      "explanation": "**DMA 控制器和 CPU 都挂在同一总网上。** 当 DMA 响应外设请求访问内存/外设时，若 CPU 同时要取指或访存，总线仲裁器按通道优先级和循环规则分配，CPU 可能插入几个等待周期，表现为主频有效吞吐略降。\n\n**工程权衡：** 合理设置 DMA 通道优先级、避免长时间连续占总线，关键实时任务要评估最坏情况；正常设计下竞争只是短暂等待，不会损坏数据。",
-      "difficulty": 3,
-      "tags": [
-        "DMA",
-        "总线竞争",
-        "仲裁",
-        "带宽"
-      ]
+      "explanation": "把 GPIO 模式和总线物理原理打通就绝不会背混：\n- **I2C 必须用复用开漏（AF_OD）+ 外部上拉电阻**：I2C 支持多主仲裁、从机拉低 ACK 应答以及时钟延展（Clock Stretching），总线上随时可能出现一个设备想输出高、另一个设备正在拉低的情况！如果是推挽输出，一个导通上管接 VDD、一个导通下管接 GND，瞬间电源到地直通短路烧毁 IO！开漏只能主动拉低或高阻释放靠上拉变高，天然实现“线与”逻辑且绝不短路；\n- **SPI 的 SCK/MOSI 用复用推挽（AF_PP）**：SPI 速率高（你刷 ST7789 往往跑到十几到几十 MHz），推挽靠内部上下 MOS 管强力充放电，上升沿极陡峭、驱动能力强；如果是开漏靠电阻上拉，高速下 RC 充电会把时钟波形拖成三角波彻底通信失败！"
     },
     {
-      "id": "timer-001",
-      "category": "单片机",
+      "id": "v2-mcu-gpio-2",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
-      "question": "通用定时器产生固定周期更新事件，预分频器 PSC 和自动重装载 ARR 各自的作用是？",
+      "difficulty": 2,
+      "tags": [
+        "GPIO",
+        "开漏输出",
+        "电平转换",
+        "上拉电阻"
+      ],
+      "question": "某 STM32F103（IO 供电 3.3V，该引脚标有 `FT` 即 5V 容忍）需要通过单线控制一个 5V 逻辑器件的输入端（要求高电平 ≥ 4.0V）。若不加专用电平转换芯片，利用 GPIO 模式配合外部电阻最经典的低成本实现方式是？",
       "options": [
         {
           "key": "A",
-          "text": "PSC 分频计数时钟，ARR 设上限"
+          "text": "配置为开漏输出并把外部上拉电阻接到 5V，输出 0 拉地、输出 1 高阻释放由 5V 上拉拉高"
         },
         {
           "key": "B",
-          "text": "两者都只是标志位，不影响周期"
+          "text": "配置为推挽输出并把外部上拉电阻接到 5V，这样输出 1 时引脚电压自动叠加上升到 5V"
         },
         {
           "key": "C",
-          "text": "PSC 用来直接输出 PWM 电平"
+          "text": "配置为内部上拉输入模式，直接利用 STM32 内部 40kΩ 上拉电阻把引脚拉到 5V"
         },
         {
           "key": "D",
-          "text": "ARR 负责分频，PSC 设定上限"
+          "text": "配置为模拟模式直接输出 5V，因为模拟模式会旁路掉内部的 3.3V 电源轨限制"
         }
       ],
       "answer": "A",
-      "explanation": "**周期由两级决定。** 总线时钟经 PSC（+1）分频得到计数器每跳一次的频率，计数器从 0 数到 ARR（+1）就溢出，触发更新事件（UEV）并重装，所以中断周期 ≈ `(PSC+1)*(ARR+1)/PCLK`。\n\n**PWM 再靠比较寄存器 CCR：** 计数值与 CCR 比较决定输出翻转，改 CCR 就改占空比；输入捕获则是在外部边沿锁存计数值。理解 PSC/ARR 是定时和 PWM 的基础。",
+      "explanation": "这就是开漏输出（Open-Drain）配合 5V 容忍（FT）引脚实现简易“3.3V → 5V 电平抬升”的经典电路：输出 `0` 时内部 N-MOS 管导通，引脚稳稳拉到 0V；输出 `1` 时内部 N-MOS 管关断且**没有上管 P-MOS 导通接 3.3V**，引脚对外呈高阻态，外部接在 5V 电源上的上拉电阻顺理成章把电平拉到 5V（且 FT 引脚没有直接钳位到 VDD_3.3V 的保护二极管，不会发生电流倒灌）！\n\nB 是烧板子写法：推挽输出 `1` 时内部上管直接把引脚死死接在 3.3V 上，和外部 5V 上拉形成 5V→3.3V 灌电流冲突；C 错在内部上拉接的是芯片自身 3.3V VDD，永远拉不到 5V；D 错在模拟模式是关断输出驱动的纯输入通道。"
+    },
+    {
+      "id": "v2-mcu-gpio-3",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "GPIO",
+        "模拟输入",
+        "施密特触发器",
+        "低功耗"
+      ],
+      "question": "在 STM32 低功耗单板设计中，芯片上几十个没用到的空闲 GPIO 引脚，数据手册强烈建议全部配置为**模拟模式（Analog）**而不是默认的浮空输入（Floating Input）。最根本的硬件原因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "模拟模式会自动把所有空闲引脚在芯片内部直接短接到 GND，从而屏蔽全部外部电磁干扰"
+        },
+        {
+          "key": "B",
+          "text": "模拟模式会直接关闭整个 GPIO 端口所在 AHB 总线的供电电源域，使整组端口彻底断电"
+        },
+        {
+          "key": "C",
+          "text": "模拟模式断开数字输入施密特触发器，消除悬空电平漂移引发的 CMOS 直通漏电"
+        },
+        {
+          "key": "D",
+          "text": "浮空输入模式会自动开启内部 ADC 持续采样，每增加一个浮空引脚就多消耗几毫安电流"
+        }
+      ],
+      "answer": "C",
+      "explanation": "理解 CMOS 输入级施密特触发器的物理特性，这一题就能过目不忘：引脚配成**浮空输入**时，输入端的数字施密特触发器是通电工作的；如果引脚悬空没接外部电路，空间电磁感应会让引脚电压漂移在 `VDD/2`（比如 1.5V 左右）的不确定中间区，导致施密特触发器内部的 **P-MOS 和 N-MOS 管同时处于半导通状态**，形成持续的电源到地直通漏电流，几十个悬空脚加起来能让原本几微安的 Stop 待机功耗暴涨到几毫安！配成**模拟模式**后，硬件直接把数字输入缓冲器/施密特触发器从引脚断开（并且内部上下拉电阻也全部关断），漏电流骤降到纳安级。\n\nA 错在模拟模式是高阻并非内部短地（推挽输出 0 若外部碰高电平还会短路）；D 和 B 均为错误描述。"
+    },
+    {
+      "id": "v2-mcu-rcc-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "时钟树",
+        "RCC",
+        "APB",
+        "定时器倍频"
+      ],
+      "question": "在 STM32F407VET6 满频 168MHz 配置下，通常设 `AHB = 168MHz`、`APB1 分频 = 4`（故 `PCLK1 = 42MHz`）、`APB2 分频 = 2`（故 `PCLK2 = 84MHz`）。此时挂载在 APB1 上的通用定时器 `TIM2` 实际得到的输入时钟频率是多少？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`42 MHz`，与 APB1 外设总线时钟 `PCLK1` 严格一致"
+        },
+        {
+          "key": "B",
+          "text": "`21 MHz`，定时器在 APB1 时钟基础上还会再经过一次固定 ÷2 同步分频"
+        },
+        {
+          "key": "C",
+          "text": "`84 MHz`，因 APB1 预分频系数不为 1，时钟树硬件会自动对定时器时钟执行 ×2 倍频"
+        },
+        {
+          "key": "D",
+          "text": "`168 MHz`，所有通用定时器都绕过 APB 分频器直接从 AHB 总线取时钟"
+        }
+      ],
+      "answer": "C",
+      "explanation": "这是 STM32 面试和算定时器周期翻车率排名前三的必考硬件规则！打开 STM32F1/F4 的时钟树框图可以看到总线到定时器之间有个条件倍频器：**当 APB 预分频系数 = 1 时，定时器时钟 = `PCLK × 1`；只要 APB 预分频系数 ≠ 1（如 ÷2、÷4、÷8），定时器时钟 = `PCLK × 2`！** 所以在 F407 上，`PCLK1 = 42MHz`（÷4），`TIM2~TIM7` 实际拿到的是 **`84MHz`**；`PCLK2 = 84MHz`（÷2），`TIM1/TIM8` 实际拿到的是 **`168MHz`**！算 `PSC`/`ARR` 前如果按 `42MHz` 算，你配出来的 1ms 定时中断实际变成了 0.5ms，整套时间基快了一倍！"
+    },
+    {
+      "id": "v2-mcu-rcc-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "RCC",
+        "时钟门控",
+        "外设初始化",
+        "排错"
+      ],
+      "question": "在手写寄存器或移植 STM32 驱动时，明明往 `GPIOB->MODER` 和 `SPI2->CR1` 写了配置值，但在调试器里读回来却发现寄存器全为 0、引脚毫无反应。最首要检查的一行代码是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "是否开启了外部高速晶振 HSE 的时钟安全系统 CSS 监控开关"
+        },
+        {
+          "key": "B",
+          "text": "是否把整个芯片的 Flash 等待周期（Wait States）从 5 改成了 0"
+        },
+        {
+          "key": "C",
+          "text": "是否先通过 `RCC` 时钟使能寄存器打开了对应外设时钟门控"
+        },
+        {
+          "key": "D",
+          "text": "是否提前在链接脚本里把 `SPI2` 外设基地址标记为可写 SRAM 属性"
+        }
+      ],
+      "answer": "C",
+      "explanation": "STM32 为极致的功耗控制，复位后**几乎所有外设的时钟默认全部关闭（门控关断）**！时钟没打开时，外设内部触发器根本没有时钟沿，你对它的配置寄存器执行写入操作要么被总线静默忽略、读回全 0，要么直接触发 BusFault！所以任何外设驱动初始化的第一步永远是开 RCC 时钟（如 `__HAL_RCC_SPI2_CLK_ENABLE()`），并且记住写完 `RCC` 使能位后在高速 Cortex-M4 上最好补读回一次（HAL 库宏里的 `tmpreg = READ_BIT(...)`），防止总线流水线延迟导致紧接着写外设寄存器时时钟还没稳定到达。"
+    },
+    {
+      "id": "v2-mcu-rcc-3",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "RCC",
+        "HSE",
+        "HSI",
+        "UART波特率",
+        "时钟漂移"
+      ],
+      "question": "一块 STM32 传感节点板子为了省 BOM 成本删掉了外部 8MHz 石英晶振（HSE），改用内部 RC 振荡器（HSI）经 PLL 倍频跑系统时钟，并用来做 115200bps UART 串口 Bootloader 升级。放到高低温环境箱测试时偶发串口乱码校验失败，最可能的根因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "HSI 是内部 RC 振荡器，随温度与电压漂移精度较差（可达 ±1%~±4%），超出 UART 累计采样容差致帧错"
+        },
+        {
+          "key": "B",
+          "text": "使用 HSI 时芯片硬件会自动关闭 UART 的奇偶校验与停止位检测模块，导致无法识别帧尾"
+        },
+        {
+          "key": "C",
+          "text": "STM32 的内部 HSI 时钟在硬件上无法接入 PLL 倍频器，导致系统时钟永远卡死在 8MHz 跑不动串口"
+        },
+        {
+          "key": "D",
+          "text": "HSI 频率太高导致 UART 采样时钟超过 115200bps 硬件上限，只需把波特率提高到 921600bps 即可解决"
+        }
+      ],
+      "answer": "A",
+      "explanation": "把时钟树和串口通信协议精准串联起来！异步串口 UART 没有时钟线，全靠收发双方各自按波特率定时采样 10 位一帧（1 起始 + 8 数据 + 1 停止），行业公认双方累计时钟误差必须控制在 **±2%~±3% 以内**（单边更苛刻）。外部无源石英晶振 HSE 精度通常在 **±10~50 ppm（0.005%）**，极其稳健；而内部 RC 振荡器 HSI 虽能接入 PLL（C 错），但在宽温（-40~85℃）下频偏可达 ±2%~±4%，叠加接收方误差很容易在最后一两个数据位或停止位采样漂移出帧错误（Framing Error）！因此涉及高速 UART、CAN、USB 的板子一般都必须焊外部石英晶振 HSE。\n\nB 纯属杜撰；D 刚好反了，波特率越高对时钟精度要求越不宽容（相对百分比误差虽不变但抗干扰边沿容限更窄）。"
+    },
+    {
+      "id": "v2-mcu-tim-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "text",
       "difficulty": 2,
       "tags": [
         "定时器",
         "PSC",
         "ARR",
-        "PWM"
-      ]
+        "计算推演"
+      ],
+      "question": "STM32F407 的通用定时器 `TIM3` 输入时钟为 `84 MHz`，预分频寄存器 `PSC = 8399`，自动重装载寄存器 `ARR = 499`（向上计数模式）。该定时器产生一次更新中断的周期是多少毫秒（ms）？（直接填数字）",
+      "options": [],
+      "answer": [
+        "50",
+        "50ms",
+        "50 ms"
+      ],
+      "explanation": "牢记 STM32 定时器经典的 **`+1` 原则**（因为计数从 `0` 算起，`PSC=0` 是 1 分频、`ARR=0` 是计 1 个脉冲）：\n`T = (PSC + 1) × (ARR + 1) / f_clk = (8399 + 1) × (499 + 1) / 84,000,000 = 8400 × 500 / 84,000,000 = 4,200,000 / 84,000,000 = 0.05 s = 50 ms`！\n正好对应你天气时钟简历里“50 ms 周期扫描按键与 UI 状态机”的经典定周期配置。手算时最常丢分的就是忘记给 `PSC` 和 `ARR` 各自加 1。"
     },
     {
-      "id": "misc-001",
-      "category": "单片机",
-      "type": "single",
-      "question": "独立看门狗 IWDG 和低功耗模式，下列说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "IWDG 用主时钟，休眠即停"
-        },
-        {
-          "key": "B",
-          "text": "低功耗会让 CPU 全速运行"
-        },
-        {
-          "key": "C",
-          "text": "IWDG 用 LSI 喂狗，关时钟省电"
-        },
-        {
-          "key": "D",
-          "text": "看门狗能够修复错误，无需喂狗"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**看门狗防止程序跑飞/死锁。** IWDG 时钟来自独立 LSI，即使主时钟出问题仍在跑；正常程序必须在超时前重装载（喂狗），一旦卡死喂不了，硬件自动复位系统。\n\n**低功耗模式**（Sleep/Stop/Standby）逐级关闭 CPU 时钟、外设和调压器，靠中断/唤醒事件恢复，用停掉时钟换取低功耗，适合电池设备。\n\n注意我误加了一个空字段，合并前会清理。",
-      "difficulty": 2,
-      "tags": [
-        "看门狗",
-        "IWDG",
-        "低功耗",
-        "喂狗"
-      ]
-    },
-    {
-      "id": "bd-001",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "电源",
-        "电压转换"
-      ],
-      "question": "一块设备只有电池提供的 5V，但板上 STM32 内核要 1.2V、I/O 要 3.3V、ADC 模拟部分还要一个干净的 3.3V。板上电源芯片要解决的核心问题是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "只在电池电量不足时升压补能，平时让 5V 直接接到所有芯片的电源引脚"
-        },
-        {
-          "key": "B",
-          "text": "把同一个 5V 变成多个不同且稳定的电压，分别满足数字与模拟部分的需求"
-        },
-        {
-          "key": "C",
-          "text": "把电池输出的交流电直接分配给各芯片，由芯片内部自行整流成所需的直流"
-        },
-        {
-          "key": "D",
-          "text": "通过提高电池的额定容量，让同一块电池能同时驱动更多数量的芯片和外设"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么需要**：电池通常只给一个电压，但板上不同芯片、甚至同一芯片的内核与 I/O 要的电压都不一样。\n\n**怎么做到**：靠电源转换（稳压）把一个电压变成多个稳定电压。\n\n**类比**：一根自来水管接多个减压阀，每个阀调到不同压力。\n\n**对应 STM32**：外部 5V 先降到 3.3V 给 VDD，内核再由内部稳压器压到约 1.2V，VDDA 单独给 ADC 用。\n\n**易错点**：电池是直流不是交流，B 说反了；容量（D）决定续航，不决定电压。"
-    },
-    {
-      "id": "bd-002",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "LDO",
-        "概念"
-      ],
-      "question": "LDO 是低功耗板上最常见的稳压器，把名字 Low Dropout Regulator 拆开理解，其中“Dropout（压差）”指的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "输出端与地之间的电压，决定了 LDO 能给负载提供多大的工作电流"
-        },
-        {
-          "key": "B",
-          "text": "维持稳压所允许的最小“输入-输出”电压差，低于它 LDO 就无法正常稳压"
-        },
-        {
-          "key": "C",
-          "text": "LDO 从关断到稳定输出所需的启动时间，压差越小则上电速度就越慢"
-        },
-        {
-          "key": "D",
-          "text": "输入电压超过额定值后器件被击穿的电压，是 LDO 的绝对最大额定值"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**拆名字**：Regulator 是输出稳定电压，Linear 指串联在回路里像可变电阻，Low Dropout 指维持稳压所需的最小输入-输出压差很小。\n\n**为什么重要**：压差小意味着输入只比输出高一点点也能稳压，比如 3.6V 锂电池也能稳出 3.3V。\n\n**类比**：老式稳压器像要踩很深的刹车才管用，LDO 轻轻一点就够。\n\n**对应 STM32**：选 LDO 时要看 dropout 是否满足最低输入电压下仍能输出 3.3V。\n\n**易错点**：B 把压差当成输出电压，C 当成时间，D 当成击穿电压，都不对。"
-    },
-    {
-      "id": "bd-003",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "LDO",
-        "内部结构"
-      ],
-      "question": "LDO 内部由基准电压源、反馈分压电阻、误差放大器和串联调整管四部分组成。其中“基准电压源（Reference）”的作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "对输出电压按比例分压，取出一个样本电压送到误差放大器去做比较"
-        },
-        {
-          "key": "B",
-          "text": "产生一个不随温度和输入波动的极稳定标准电压，作为比较用的尺子"
-        },
-        {
-          "key": "C",
-          "text": "直接驱动负载输出大电流，是 LDO 中唯一串联在主回路里的功率器件"
-        },
-        {
-          "key": "D",
-          "text": "把样本电压与基准比较后放大，输出信号去控制串联在回路的调整管"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**四大部件分工**：基准源提供极稳定的“尺子”；R1/R2 分压取出输出样本；误差放大器比较样本与基准；调整管根据放大结果改变导通程度。\n\n**为什么基准要稳**：如果尺子本身会漂，输出就跟着漂。\n\n**类比**：基准像恒温的标准砝码，其他部件都拿它做参照。\n\n**对应 STM32**：芯片内部也有基准源，ADC 测量时可选用内部 VREF 做参考。\n\n**易错点**：B 是调整管、C 是分压电阻、D 是误差放大器的职责，别混。"
-    },
-    {
-      "id": "bd-004",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "LDO",
-        "负反馈"
-      ],
-      "question": "LDO 靠一个负反馈闭环自动稳压。若因负载突变导致输出 Vout 意外升高，闭环的纠正过程是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "样本升高超过基准，误差放大器调整使调整管等效电阻减小、压降减小，抬升 Vout"
-        },
-        {
-          "key": "B",
-          "text": "样本降低低于基准，误差放大器调整使调整管等效电阻增大、压降增大，拉回 Vout"
-        },
-        {
-          "key": "C",
-          "text": "样本降低低于基准，误差放大器调整使调整管等效电阻减小、压降减小，抬升 Vout"
-        },
-        {
-          "key": "D",
-          "text": "样本升高超过基准，误差放大器调整使调整管等效电阻增大、压降增大，拉回 Vout"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**机制**：Vout↑ → 分压样本↑ → 样本高于基准 → 误差放大器让调整管等效电阻↑ → 管压降↑ → Vout↓。\n\n**为什么是负反馈**：输出往哪偏，闭环就往反方向拽，最终被锁在设定值。\n\n**类比**：自动恒温箱，温度高了就加大制冷，而不是继续加热。\n\n**对应 STM32**：理解了负反馈，后面看运放、开关电源的稳压环路是同一套思想。\n\n**易错点**：Vout 升高时样本是升高而非降低，调整管要多扛压降，方向别搞反。"
-    },
-    {
-      "id": "bd-005",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "LDO",
-        "效率"
-      ],
-      "question": "LDO 的调整管串联在主回路里，输入电流几乎等于输出电流。其效率近似等于（忽略很小的静态电流）？",
-      "options": [
-        {
-          "key": "A",
-          "text": "(Vin-Vout) / Vin，压差越大效率越高，发热反而越小"
-        },
-        {
-          "key": "B",
-          "text": "Vout / Vin，因此输入输出压差越大，LDO 的效率越低"
-        },
-        {
-          "key": "C",
-          "text": "Vin / Vout，因此输入输出压差越大，LDO 的效率越高"
-        },
-        {
-          "key": "D",
-          "text": "Vout × Vin，效率与压差无关，只取决于负载电流大小"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**公式**：效率 η ≈ Vout / Vin。因为输入电流≈输出电流，多余的电压被调整管“扛”掉了。\n\n**数字例子**：5V 转 3.3V，效率只有 3.3/5 ≈ 66%，三分之一的能量白白浪费。\n\n**类比**：用刹车把多余的车速全部磨成热量。\n\n**对应 STM32**：大电流、大压差场景用 LDO 会很烫，所以板子常用开关电源先降压。\n\n**易错点**：压差越大效率越低、发热越大，B、C 方向反了。"
-    },
-    {
-      "id": "bd-006",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "LDO",
-        "热耗"
-      ],
-      "question": "某 LDO 把 5V 稳成 3.3V、输出电流 1A。调整管上的发热功率 P热 约为多少？",
-      "options": [
-        {
-          "key": "A",
-          "text": "5.0W，等于输入电压乘电流，是 LDO 消耗的总功率"
-        },
-        {
-          "key": "B",
-          "text": "0.17W，压差很小，LDO 几乎不发热可免加散热片"
-        },
-        {
-          "key": "C",
-          "text": "1.7W，等于 (5-3.3)×1，这部分能量全部变成热量"
-        },
-        {
-          "key": "D",
-          "text": "3.3W，等于输出电压乘电流，是送给负载的有用功率"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**公式**：P热 = (Vin - Vout) × Iout = (5 - 3.3) × 1 = 1.7W。\n\n**为什么烫**：这 1.7W 全部变成热，压差越大、电流越大越烫。\n\n**类比**：相当于一个 1.7W 的小电炉持续烤着芯片。\n\n**对应 STM32**：实际板上 3.3V 主电流若较大，多改用 DC-DC 而非 LDO，就是为了避开这个发热。\n\n**易错点**：B 是有用功率、C 是输入总功率，别和发热功率混；D 小数点错了。"
-    },
-    {
-      "id": "bd-007",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "LDO",
-        "适用场景"
-      ],
-      "question": "下列关于 LDO 优缺点与适用场景的描述，正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "效率高、大压差大电流下也不发热，适合大功率主供电回路"
-        },
-        {
-          "key": "B",
-          "text": "无开关动作、纹波噪声低，适合小电流、对噪声敏感的模拟和射频电路"
-        },
-        {
-          "key": "C",
-          "text": "需要外接大功率电感才能工作，电路体积大、成本高、纹波大"
-        },
-        {
-          "key": "D",
-          "text": "既能降压也能升压，靠改变占空比可输出比输入更高的电压"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**优点**：无开关纹波、噪声低、响应快、电路简单、不需电感、成本低。\n\n**缺点**：效率低、压差大时发热严重、只能降压、大电流不适用。\n\n**一句话记忆**：小压差、小电流、对噪声敏感的地方用 LDO。\n\n**对应 STM32**：给 ADC 参考电压、锁相环、射频模块供电常用 LDO；常考“LDO 内部不含电感”。\n\n**易错点**：B、D 是开关电源的特征，C 把电感需求安到 LDO 上。"
-    },
-    {
-      "id": "bd-008",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "LDO",
-        "ESR"
-      ],
-      "question": "有资料说“LDO 输出电容的 ESR（等效串联电阻）越低越好”。结合 LDO 控制环路，正确的工程认识是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "ESR 有一个稳定工作区间，过低（如某些陶瓷电容）反而可能让环路振荡"
-        },
-        {
-          "key": "B",
-          "text": "ESR 必须为零才稳定，应一律选用 ESR 最低的陶瓷电容做输出"
-        },
-        {
-          "key": "C",
-          "text": "ESR 越高环路越稳定，输出电容应选 ESR 最大的电解电容"
-        },
-        {
-          "key": "D",
-          "text": "ESR 只影响电容容量，与 LDO 的反馈环路稳定性没有任何关系"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**纠偏**：LDO 控制环路对输出电容 ESR 有一个稳定区间，ESR 过低可能引入额外零点、让环路不稳定甚至振荡。\n\n**为什么不能绝对化**：任何“越低越好/越高越好”的说法都要警惕，工程上是区间问题。\n\n**类比**：汽车减震太硬或太软都不舒服，要匹配。\n\n**对应 STM32**：选 LDO 输出电容时要看数据手册推荐的 ESR 范围和电容类型。\n\n**易错点**：B、C 走极端，D 否认 ESR 与环路有关，都不对。"
-    },
-    {
-      "id": "bd-009",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "开关电源",
-        "概念"
-      ],
-      "question": "开关电源（DC-DC）与 LDO 的稳压思路根本不同，它的基本思想是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "用运放对输入做线性放大，靠负反馈输出一个稳定的直流"
-        },
-        {
-          "key": "B",
-          "text": "用串联可变电阻把多余电压直接扛掉，多余能量全部变成热"
-        },
-        {
-          "key": "C",
-          "text": "用电容把输入电压倍压后再稳压，不需要任何磁性元件参与"
-        },
-        {
-          "key": "D",
-          "text": "用功率开关高速通断配合电感储能，一小份一小份地把能量搬到输出"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**机制**：开关管以很高频率在“完全导通/完全关断”间切换，配合电感（储能）和电容，把能量一份份搬到输出；改变一个周期内导通时间占比（占空比）就控制了输出电压。\n\n**为什么效率高**：完全导通时内阻小、压降小，完全关断时电流为零，两种状态都不怎么耗能。\n\n**类比**：LDO 像用刹车耗能，开关电源像用勺子把水快速舀到另一个碗，几乎不洒。\n\n**对应 STM32**：板上大电流 3.3V 多由 Buck 电路提供，效率常达 90% 以上。\n\n**易错点**：B 是 LDO 思路；C、D 都不是开关电源原理。"
-    },
-    {
-      "id": "bd-010",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "开关电源",
-        "占空比"
-      ],
-      "question": "开关电源用占空比 D 控制输出。占空比 D 的定义是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "开关关断时间 Toff 占整个开关周期 T 的比例，取值大于 1"
-        },
-        {
-          "key": "B",
-          "text": "开关频率与输入电压的比值，单位是赫兹，决定了开关管的开关损耗"
-        },
-        {
-          "key": "C",
-          "text": "开关导通时间 Ton 占整个开关周期 T 的比例，取值在 0~1 之间"
-        },
-        {
-          "key": "D",
-          "text": "输出电压与输入电压的差值，单位是伏特，决定了输出端的纹波大小"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**定义**：D = Ton / T，即一个周期里开关导通的时间占比，范围 0~1。\n\n**为什么能调压**：调节 D 就改变了每个周期搬运的能量，从而改变输出电压。\n\n**类比**：像快速开关水龙头，每一下开多久决定了接满水的速度。\n\n**对应 STM32**：Buck 里 D<1 输出比输入低；Boost 里靠 D 把输出抬到比输入高。\n\n**易错点**：B 用关断时间且说能大于 1，C、D 把占空比当成频率或电压。"
-    },
-    {
-      "id": "bd-011",
-      "category": "单板硬件",
+      "id": "v2-mcu-tim-2",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
       "difficulty": 3,
       "tags": [
-        "开关电源",
-        "Buck"
+        "定时器",
+        "ARPE",
+        "影子寄存器",
+        "PWM",
+        "波形毛刺"
       ],
-      "question": "Buck（降压型）开关电源工作在电流连续模式（CCM）时，输入输出电压关系是？",
+      "question": "在 STM32 用定时器输出 PWM 调节背光亮度或驱动电机时，运行期间需要动态修改周期 `ARR`（或占空比 `CCR`）。为什么强烈建议开启预装载功能（`ARPE=1` / `OCxPE=1`）？如果不开预装载直接改小 `ARR`，最可能出现什么异常？",
       "options": [
         {
           "key": "A",
-          "text": "Vout = -D/(1-D) × Vin，输出与输入极性相反"
+          "text": "不开启预装载会导致每次修改 `CCR` 都强制复位整个系统时钟树，造成串口同步丢包"
         },
         {
           "key": "B",
-          "text": "Vout = D × Vin，D<1，所以输出电压一定比输入电压低"
+          "text": "若新 `ARR < CNT`，`CNT` 错过匹配点直奔 65535 溢出，拉出超长异常毛刺"
         },
         {
           "key": "C",
-          "text": "Vout = Vin / (1-D)，所以输出电压一定比输入电压高"
+          "text": "开启预装载会让 PWM 输出频率自动翻倍，从而省去修改预分频器 `PSC` 的步骤"
         },
         {
           "key": "D",
-          "text": "Vout = Vin / D，D 越小则输出的电压反而会变得越高"
+          "text": "不开启预装载时 `ARR` 和 `CCR` 寄存器处于只读锁死状态，运行期间写入任何新值都会被硬件忽略"
         }
       ],
       "answer": "B",
-      "explanation": "**公式**：Buck 降压，Vout = D × Vin，因为 D<1，Vout 一定小于 Vin。\n\n**记忆法**：Buck 里 D 小于 1，所以输出比输入小。\n\n**类比**：每个周期只放一部分能量过去，自然“降压”。\n\n**对应 STM32**：5V 转 3.3V 的 Buck，D≈0.66，效率远高于同条件 LDO。\n\n**易错点**：B 是 Boost 公式，C 是 Buck-Boost 公式，D 公式本身写错。"
+      "explanation": "这就是影子寄存器（Shadow Register）在硬件定时控制里的核心价值！假设当前 `ARR = 1000`，计数器 `CNT` 已经数到了 `800`，此时你在软件里把 `ARR` 改成 `500`：如果没有开启预装载（`ARPE = 0`），新值 `500` 立刻生效到硬件比较器——此时 `CNT = 800` 已经**越过了 `500`**，永远匹配不上 `500`，只能傻傻地一路往上数到 `0xFFFF`（65535）回绕清零再从 0 数到 500！原本 1ms 的 PWM 瞬间拉出一个几十毫秒的巨型失控毛刺（驱动电机/开关电源时甚至可能烧管子）！开启预装载后，写入的 `500` 先暂存在预装载寄存器里，等当前周期正常走完产生更新事件（UEV）的一瞬间再无毛刺同步切入影子寄存器生效。"
     },
     {
-      "id": "bd-012",
-      "category": "单板硬件",
+      "id": "v2-mcu-tim-3",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
-      "difficulty": 3,
+      "difficulty": 2,
       "tags": [
-        "开关电源",
-        "Boost"
+        "定时器",
+        "死区时间",
+        "互补PWM",
+        "高级定时器"
       ],
-      "question": "Boost（升压型）开关电源在电流连续模式下，输入输出电压关系是？",
+      "question": "STM32 的高级定时器（如 `TIM1`/`TIM8`）相比通用定时器（如 `TIM2`/`TIM3`），专门增加了互补输出与硬件“死区时间（Dead-Time）”插入功能。死区时间最核心的物理保护目的是？",
       "options": [
         {
           "key": "A",
-          "text": "Vout = Vin / (1-D)，分母小于 1，所以输出电压比输入高"
+          "text": "在每个 PWM 周期末尾强制暂停 CPU 取指一段时间，以降低单片机内核的动态平均功耗"
         },
         {
           "key": "B",
-          "text": "Vout = D × Vin，因为 D<1，所以输出电压比输入低"
+          "text": "让定时器在计数溢出后自动等待 ADC 转换完成，避免 PWM 与 ADC 共享同一个 DMA 通道"
         },
         {
           "key": "C",
-          "text": "Vout = -D/(1-D) × Vin，输出与输入极性相反"
+          "text": "防止 H 桥/半桥上下两个 MOS 管因开关关断延迟而在切换瞬间同时导通，造成电源到地直通短路烧毁"
         },
         {
           "key": "D",
-          "text": "Vout = Vin × (1-D)，D 越大则输出的电压就越低"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**公式**：Boost 升压，Vout = Vin / (1-D)。因为 0<D<1，分母小于 1，结果被放大。\n\n**机制**：电感在开关导通时储能，关断时与输入叠加向输出供电，把电压抬上去。\n\n**类比**：像把能量先攒着再一次性释放，电压被“顶”高。\n\n**对应 STM32**：单节锂电池驱动需要更高电压的 LED 串或 LCD 偏压时用 Boost。\n\n**易错点**：B 是 Buck 公式，C 是 Buck-Boost，D 公式方向反了。"
-    },
-    {
-      "id": "bd-013",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "开关电源",
-        "Buck-Boost"
-      ],
-      "question": "Buck-Boost（升降压型）拓扑在电流连续模式下，最常被考的特征是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "Vout = Vin/(1-D)，只能升压，输出与输入同极性"
-        },
-        {
-          "key": "B",
-          "text": "Vout = Vin，占空比并不影响输出，只起到电气隔离的作用"
-        },
-        {
-          "key": "C",
-          "text": "Vout = -D/(1-D) × Vin，输出极性与输入相反（负压）"
-        },
-        {
-          "key": "D",
-          "text": "Vout = D × Vin，它只能降压，输出电压与输入是同极性"
+          "text": "故意拉长按键扫描的时间间隔，在硬件层面替代 20ms 的软件按键消抖逻辑"
         }
       ],
       "answer": "C",
-      "explanation": "**公式**：Vout = -D/(1-D) × Vin，前面的负号意味着输出极性与输入相反，D<0.5 时降压、D>0.5 时升压。\n\n**最常考点**：负号——它能产生负压。\n\n**类比**：能量被“倒”着搬出来，所以极性反过来。\n\n**对应 STM32**：需要负电源（如运放双极性供电）时可用这类拓扑。\n\n**易错点**：B 是 Buck、C 是 Boost，D 否认占空比作用，都不对。"
+      "explanation": "功率 MOS 管/IGBT 不是理想开关，关断（Turn-off）需要几十到几百纳秒的延迟时间。在半桥驱动电路里，如果上管关断信号和下管导通信号严格反相、同时翻转，就会在上管还没彻底关断的那几百纳秒内下管已经导通了——母线电源直接穿过上下两管直通到地（Shoot-through），瞬间大电流炸管！高级定时器的硬件死区发生器会自动在两路互补 PWM 切换边缘插入一段“上下管**都关断**”的空白保护期（Dead-Time），并且配以刹车输入 `BKIN` 引脚，过流时无需 CPU 介入纳秒级硬关断 PWM。"
     },
     {
-      "id": "bd-014",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "隔离电源",
-        "变压器"
-      ],
-      "question": "当输入与输出之间需要电气隔离（为了安全、断开地环路）时，开关电源要靠变压器耦合能量。关于正激与反激，正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "反激在开关导通时直接向次级传能，正激导通时先储能、关断再释放"
-        },
-        {
-          "key": "B",
-          "text": "正激反激都不需要变压器，只靠光耦即可实现初次级之间的隔离"
-        },
-        {
-          "key": "C",
-          "text": "正激在开关导通时直接向次级传能，反激导通时先储能、关断再释放到输出"
-        },
-        {
-          "key": "D",
-          "text": "两者都在开关导通时直接传能，区别只在变压器的匝数比不同而已"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么隔离**：非隔离拓扑输入输出直接相连，遇到高压或地环路需求时要用变压器把两侧电气断开。\n\n**两种方式**：正激（Forward）在开关导通时直接把能量传到次级；反激（Flyback）导通时先把能量存进变压器，关断时再释放给输出，适合小功率。\n\n**类比**：正激像同步传送带，反激像先存仓库再发货。\n\n**对应 STM32**：隔离电源常配合光耦反馈，AC-DC 适配器多为反激结构。\n\n**易错点**：B 把两者说反，D 光耦只能传信号不能传能量。"
-    },
-    {
-      "id": "bd-015",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "PDN",
-        "电源完整性"
-      ],
-      "question": "PDN（电源分配网络）研究电源完整性。当芯片内部大量晶体管瞬间同时开关、突然抽取大电流时，要保证的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "开关电源的占空比保持恒定，使其工作频率不会随负载而变化"
-        },
-        {
-          "key": "B",
-          "text": "芯片电源引脚电压不发生明显跌落，避免“地弹/电源弹”导致逻辑出错"
-        },
-        {
-          "key": "C",
-          "text": "输入电压被抬升到更高，让芯片内核可以运行在更高的主频上"
-        },
-        {
-          "key": "D",
-          "text": "电池总容量不被瞬间抽干，保证设备整体的续航时间不会缩短"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**概念**：PDN 指从稳压器输出到芯片电源引脚之间的整个供电网络。\n\n**问题**：内核瞬间大量开关、电流突变（di/dt 很大），若供不上，电源引脚电压会瞬间跌落（电源弹）或地电位上跳（地弹），可能误判逻辑。\n\n**类比**：很多人同时开水龙头，总管水压瞬间掉下来。\n\n**对应 STM32**：这正是每个 VDD 旁都要放去耦电容、电源引脚要多打过孔的原因。\n\n**易错点**：B 谈容量、C 谈占空比、D 谈升压，都不是 PDN 要解决的问题。"
-    },
-    {
-      "id": "bd-016",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "PDN",
-        "目标阻抗"
-      ],
-      "question": "PDN 设计中用“目标阻抗 Ztarget”衡量供电是否合格，其计算式是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "去耦电容的容值乘开关频率，得到的量单位是法拉"
-        },
-        {
-          "key": "B",
-          "text": "最大瞬态电流变化量 ΔI 除以允许的电压波动（纹波）"
-        },
-        {
-          "key": "C",
-          "text": "允许的电压波动（纹波）除以最大瞬态电流变化量 ΔI"
-        },
-        {
-          "key": "D",
-          "text": "输入电压除以输出电压，本质就是 LDO 的效率倒数"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**公式**：Ztarget = 允许的电压波动 / 最大瞬态电流变化 ΔI。\n\n**判据**：在关心的频率范围内，只要 PDN 的实际阻抗都低于目标阻抗，电压波动就不会超标。\n\n**类比**：给水管阻力设个上限，再多的人同时用水，水压也掉不到警戒线以下。\n\n**对应 STM32**：去耦电容、低感走线都是为了把 PDN 实际阻抗压到目标值以下。\n\n**易错点**：B 分子分母颠倒，C 混到效率，D 单位和公式都不对。"
-    },
-    {
-      "id": "bd-017",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "去耦电容",
-        "PDN"
-      ],
-      "question": "芯片电源引脚旁紧挨着的去耦电容，最主要的作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "泄放静电，在焊接插拔时保护内部 MOS，替代 ESD 保护器件"
-        },
-        {
-          "key": "B",
-          "text": "增大回路电感，让远处电源的电流变化可以更快传到内核"
-        },
-        {
-          "key": "C",
-          "text": "把电源电压进一步升压，保证芯片能拿到高于额定值的供电"
-        },
-        {
-          "key": "D",
-          "text": "充当本地储能，芯片瞬间要大电流时就近补能，抑制电压跌落和纹波"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**机制**：去耦电容就放在芯片旁边，相当于“本地小蓄水池”，内核瞬间要电流时先由它就近供电，不用等远处电源反应。\n\n**为什么要就近**：走线有电感，离得远救不了急。\n\n**类比**：手边放一杯水，渴了立刻能喝，不用跑老远的水管。\n\n**对应 STM32**：最小系统每个 VDD 旁都有一个 0.1μF，就是这个用途。\n\n**易错点**：电容不能升压（B）；ESD 是 TVS 管的活（C）；走线电感大是坏事（D）。"
-    },
-    {
-      "id": "bd-018",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "去耦电容",
-        "谐振频率"
-      ],
-      "question": "工程上常用“大电容+小电容”搭配做去耦，关于容值与谐振频率的关系，正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "容值与谐振频率无关，并联多个电容只是为了增加总容量而已"
-        },
-        {
-          "key": "B",
-          "text": "容值越大谐振频率越低，容值越小谐振频率越高，大小搭配覆盖不同频段"
-        },
-        {
-          "key": "C",
-          "text": "容值越大谐振频率越高，容值越小谐振频率越低，只需用大电容"
-        },
-        {
-          "key": "D",
-          "text": "小电容谐振频率低、专管低频，大电容谐振频率高、专管高频"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**常考结论**：去耦电容容值越大，自谐振频率越低；容值越小，谐振频率越高。\n\n**为什么搭配**：大电容（如 10μF）覆盖低频、小电容（0.1μF）覆盖高频，合起来在更宽频段都呈低阻抗。\n\n**类比**：大水库管长期、小水杯管应急，各管一段。\n\n**对应 STM32**：板上常见 0.1μF 紧贴引脚、再加 10μF bulk 电容的组合。\n\n**易错点**：B、D 把容值与谐振频率关系说反，C 否认其频段意义。"
-    },
-    {
-      "id": "bd-019",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "PDN",
-        "回路电感"
-      ],
-      "question": "为抑制电源噪声，需要减小电源回路的电感。下列做法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "缩短走线、加宽走线、电源脚多打过孔、让电源平面与地平面相邻靠近"
-        },
-        {
-          "key": "B",
-          "text": "提高负载电流跳变速度（di/dt 变大），让噪声变小、回路更稳定"
-        },
-        {
-          "key": "C",
-          "text": "把去耦电容尽量放远，靠长走线的电阻来吸收高频噪声干扰"
-        },
-        {
-          "key": "D",
-          "text": "拉长并变细电源走线，让回路面积尽量大，从而减小回路的电感"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**减小电感的方法**：缩短走线长度、加大走线宽度、电源脚多打过孔、让电源平面和地平面相邻并尽量靠近（缩小回路面积）。\n\n**关键提醒**：提高负载电流跳变速度（di/dt 变大）会让噪声更严重，不是改善手段。\n\n**类比**：回路越短越粗、来回线贴得越近，“惯性”越小。\n\n**对应 STM32**：去耦电容紧贴引脚、就近打过孔到地，就是在缩小这个回路。\n\n**易错点**：B 增大回路面积反增电感，C 方向反，D 放远会失效。"
-    },
-    {
-      "id": "bd-020",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "磁珠",
-        "电源滤波"
-      ],
-      "question": "电源进入芯片前常串一个磁珠，再配合电容滤波。关于磁珠，正确的认识是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "磁珠是耗能元件，把高频噪声能量变成热，主要抑制高频干扰"
-        },
-        {
-          "key": "B",
-          "text": "磁珠对直流电阻很大，会显著降低供电电压、不能串在电源上"
-        },
-        {
-          "key": "C",
-          "text": "磁珠是储能元件，把高频能量存起来再释放，不产生损耗"
-        },
-        {
-          "key": "D",
-          "text": "磁珠只在低频起作用，频率越高阻抗越小、噪声越容易通过"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**本质**：磁珠是耗能元件，高频时呈高阻抗，把高频噪声能量转化为热；直流时阻抗很小，不影响正常供电。\n\n**纠偏**：题库里有“磁珠是储能元件”的错误说法——真正储能的是电感和电容。\n\n**类比**：像只对高频“摩擦生热”的阻尼器，对平稳直流几乎无感。\n\n**对应 STM32**：VDDA 前常串磁珠+电容，给 ADC 滤掉高频噪声。\n\n**易错点**：B 把磁珠当储能，C 夸大直流电阻，D 频率特性说反。"
-    },
-    {
-      "id": "bd-021",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "信号完整性",
-        "阻抗匹配"
-      ],
-      "question": "高速时钟信号走在 PCB 上，若末端阻抗不连续，信号会反射形成过冲和振铃。工程上最常用的抑制办法是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "把走线尽量加长并变细，让信号在长走线上自然衰减掉反射回来的能量"
-        },
-        {
-          "key": "B",
-          "text": "给信号线串一个磁珠，靠磁珠把高频时钟里面的直流分量也一起消耗掉"
-        },
-        {
-          "key": "C",
-          "text": "在源端串联一个小电阻（如 22~33Ω），让源端与走线阻抗匹配以吸收反射"
-        },
-        {
-          "key": "D",
-          "text": "在信号线上并联一个大电容到地，把整个信号边沿彻底滤平、不让它再跳变"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要**：低速时导线就是导线，高速时走线变成“传输线”，阻抗不连续处信号会像光遇到镜面一样反射，形成过冲、振铃。\n\n**怎么做到**：源端串小电阻做阻抗匹配，让反射回来的能量被电阻吸收，不再来回弹。\n\n**类比**：消音室的吸音材料，让声音不反射形成回声。\n\n**对应 STM32**：高速时钟、外部存储器数据线常串 22~33Ω 排阻。\n\n**易错点**：B 会把有用边沿滤坏，D 磁珠不该消耗直流分量，C 长走线反而加剧问题。"
-    },
-    {
-      "id": "bd-022",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "差分信号",
-        "抗干扰"
-      ],
-      "question": "差分信号用一对线 D+、D- 传输，接收端只看两者的电压差。它抗共模干扰能力强的根本原因是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "差分线的电压比单端高一倍，靠更大的电压把干扰强行压下去"
-        },
-        {
-          "key": "B",
-          "text": "两根线分别走数字和模拟地，干扰被引导到不同的地平面泄放"
-        },
-        {
-          "key": "C",
-          "text": "差分线不需要回流路径，没有回路就不会感应任何外界干扰"
-        },
-        {
-          "key": "D",
-          "text": "外界干扰几乎同时、等量地耦合到两根线上，做差时共模干扰被抵消"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**机制**：两根线紧挨着走，外界噪声对它们的影响几乎相同（共模），接收端做减法，相同部分被抵消，只留下相反的有效信号。\n\n**为什么抗干扰**：干扰是“共模”的，有效信号是“差模”的，一减就分开了。\n\n**类比**：两个人同时听到同样的背景噪声，只比较彼此说话的差异，噪声被对消。\n\n**对应 STM32**：USB、CAN、RS485、LVDS 都用差分，所以能在嘈杂环境传得远。\n\n**易错点**：C 差分电压通常更小，D 差分一样需要回流路径，B 与地平面无关。"
-    },
-    {
-      "id": "bd-023",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "噪声容限",
-        "电平标准"
-      ],
-      "question": "“噪声容限（Noise Margin）”衡量一个门电路抵抗噪声、不被误判的能力。高电平噪声容限 NMH 等于？",
-      "options": [
-        {
-          "key": "A",
-          "text": "前级输出的最大低电平 VOL 加上后级识别低电平的最高 VIL"
-        },
-        {
-          "key": "B",
-          "text": "后级识别高电平所需的最低 VIH 减去前级输出的最小高电平 VOH"
-        },
-        {
-          "key": "C",
-          "text": "电源电压 VDD 直接减去地电位 0，与输入输出电平没有关系"
-        },
-        {
-          "key": "D",
-          "text": "前级输出的最小高电平 VOH 减去后级识别高电平所需的最低 VIH"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**定义**：NMH = VOH(min) - VIH(min)，即前级输出的高电平比后级认定高电平的门槛高出多少，这部分余量就是能容忍的噪声。\n\n**为什么需要**：信号叠上噪声后，只要没越过门槛，就不会被误判成别的电平。\n\n**类比**：门槛比实际水位低一截，水面晃悠也不会误跨过门槛。\n\n**对应 STM32**：GPIO 输入有 VIH/VIL 阈值，3.3V 系统不能直接接 5V 信号也是电平匹配问题。\n\n**易错点**：B 分子分母颠倒，C 是低电平相关，D 把噪声容限当成电源电压。"
-    },
-    {
-      "id": "bd-024",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "单端信号",
-        "差分信号"
-      ],
-      "question": "关于单端信号与差分信号的对比，下列说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "单端抗干扰强、适合远距离；差分抗干扰弱、只能用于芯片内部短距离"
-        },
-        {
-          "key": "B",
-          "text": "单端以对地参考电压表示信号、线少但抗干扰弱；差分用两根线的压差、抗干扰强"
-        },
-        {
-          "key": "C",
-          "text": "单端用两根线的压差、抗干扰强；差分以对地参考电压来表示、线少"
-        },
-        {
-          "key": "D",
-          "text": "单端和差分都以对地参考电压表示，区别只在信号线的粗细程度不同"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**单端**：一根信号线对地，靠绝对电压表示 0/1，线少、简单，但容易受共模噪声影响，适合板内短距离。\n\n**差分**：两根线靠压差表示，抗干扰强、能传更远，但线多、电路复杂。\n\n**类比**：单端像一个人独唱，差分像两人对唱、只听差异。\n\n**对应 STM32**：普通 GPIO 是单端，USB/CAN/RS485 是差分。\n\n**易错点**：B、D 把两者特点说反，C 否认本质区别。"
-    },
-    {
-      "id": "bd-025",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "CMOS电平",
-        "GPIO"
-      ],
-      "question": "一个 3.3V 供电的 CMOS 输入门，判断输入是高电平还是低电平，依据是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "输入电压与内部高低阈值（VIH/VIL）比较，落在阈值区间外才被确定"
-        },
-        {
-          "key": "B",
-          "text": "输入信号的频率高低，频率超过一定的数值之后就一律判为高电平"
-        },
-        {
-          "key": "C",
-          "text": "输入电流是否大于某个固定值，CMOS 门靠电流大小而非电压判断"
-        },
-        {
-          "key": "D",
-          "text": "输入引脚的内阻大小，内阻小判高、内阻大判低，与输入电压无关"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**机制**：CMOS 输入是电压控制器件，输入阻抗极高、几乎不取电流，内部用 VIH/VIL 两个阈值判断电平；中间一段是不确定区。\n\n**为什么引脚不能悬空**：悬空时电压可能落在不确定区，输入随机跳变、还增加功耗，所以要上拉或下拉给个确定电平。\n\n**类比**：有上下两道门槛，站在中间地带身份不明。\n\n**对应 STM32**：未用 GPIO 要配置成上下拉或模拟模式，避免悬空。\n\n**易错点**：B、D 用电流/内阻判断是错的，CMOS 几乎无输入电流；C 频率与电平判断无关。"
-    },
-    {
-      "id": "bd-026",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "LVDS",
-        "差分信号"
-      ],
-      "question": "LVDS（低压差分信号）能用很低的电压摆幅跑到很高的速率，主要靠什么保证可靠？",
-      "options": [
-        {
-          "key": "A",
-          "text": "用单端对地传输，省去一根线使寄生电容最小、速率最高"
-        },
-        {
-          "key": "B",
-          "text": "差分传输加恒流驱动，摆幅小、边沿快，共模干扰被抑制，适合高速"
-        },
-        {
-          "key": "C",
-          "text": "把电压摆幅加到最大，靠很高的电平强行突破噪声实现高速传输"
-        },
-        {
-          "key": "D",
-          "text": "取消终端电阻，让信号全反射来增强接收端的电压幅度"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**机制**：LVDS 用恒流源驱动差分对、终端接 100Ω 电阻，电压摆幅只有约 350mV，边沿快、功耗低、开关噪声小，差分又抑制共模干扰。\n\n**为什么摆幅小还能可靠**：靠的是差分抗干扰和精确的电流驱动，而不是高电压。\n\n**类比**：用很小但很精准的动作快速传递，比大动作更省力、更快。\n\n**对应 STM32**：高速并行显示、摄像头 MIPI、FPGA 间高速链路常见 LVDS。\n\n**易错点**：B 高摆幅反而慢且费电，C 必须有终端电阻，D LVDS 是差分不是单端。"
-    },
-    {
-      "id": "bd-027",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "建立时间",
-        "时序"
-      ],
-      "question": "触发器在时钟有效沿采样数据，“建立时间 tSU（Setup Time）”指的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "时钟沿到来之前，数据必须提前稳定保持有效的最小时间"
-        },
-        {
-          "key": "B",
-          "text": "时钟信号从低电平跳变到高电平所花费的上升时间"
-        },
-        {
-          "key": "C",
-          "text": "时钟沿到来之后，数据还需要继续保持稳定的最小时间"
-        },
-        {
-          "key": "D",
-          "text": "数据从一个触发器传到下一个触发器所需的最大传播延迟"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**定义**：建立时间是时钟采样沿之前，数据必须已经稳定就绪的最小时间，给内部电路“看清楚”的时间。\n\n**为什么需要**：触发器内部锁存需要时间，数据不能踩着点才到。\n\n**类比**：火车发车前乘客必须提前到站检票，不能等车开了才到。\n\n**对应 STM32**：读外部 SPI/并口器件时，若建立时间不满足会采到错误数据，要降速或调时序。\n\n**易错点**：B 是保持时间，C 是时钟上升时间，D 是传播延迟，别混。"
-    },
-    {
-      "id": "bd-028",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "保持时间",
-        "时序"
-      ],
-      "question": "“保持时间 tHD（Hold Time）”指的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "数据保持为高电平的时间，与时钟沿没有任何关系"
-        },
-        {
-          "key": "B",
-          "text": "时钟沿到来之前，数据必须提前稳定有效的最小时间"
-        },
-        {
-          "key": "C",
-          "text": "时钟高电平持续的时间，决定了触发器能工作的最高频率"
-        },
-        {
-          "key": "D",
-          "text": "时钟沿到来之后，数据还必须继续保持稳定不变的最小时间"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**定义**：保持时间是时钟采样沿之后，数据还不能立刻改变、要继续维持的最小时间。\n\n**为什么需要**：沿触发后内部还要一点时间完成可靠锁存，数据马上变会锁错。\n\n**类比**：火车开动后乘客还得在座位上坐稳一会儿，不能立刻起身。\n\n**对应 STM32**：SPI 输出数据在时钟沿后要保持足够时间，外部器件才能正确锁存。\n\n**易错点**：B 是建立时间，C 是时钟脉宽，D 把保持时间误解成高电平时间。"
-    },
-    {
-      "id": "bd-029",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "亚稳态",
-        "时序"
-      ],
-      "question": "当数据在时钟有效沿附近变化、违反建立或保持时间时，触发器可能进入“亚稳态”，其表现是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "时钟停止振荡，整个数字系统的时钟信号被强制地复位为零"
-        },
-        {
-          "key": "B",
-          "text": "触发器永久损坏，之后无论输入什么信号都不再随时钟去翻转"
-        },
-        {
-          "key": "C",
-          "text": "输出一段时间内停在非 0 非 1 的中间电平振荡，最终才随机收敛"
-        },
-        {
-          "key": "D",
-          "text": "输出立刻被锁定为确定的 0 或 1，且其结果与输入完全一致"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**机制**：建立/保持时间被违反时，内部锁存器来不及稳定，输出进入非 0 非 1 的中间态并停留随机时间，最后才收敛到 0 或 1，结果不可预测。\n\n**怎么降低风险**：用多级触发器同步（同步器）、让异步信号先过两级寄存器，给亚稳态收敛时间。\n\n**类比**：球正好落在刀刃上，晃半天才随机倒向一边。\n\n**对应 STM32**：外部异步信号（按键、其他时钟域）进同步系统要先打两拍，就是防亚稳态。\n\n**易错点**：B 结果不可预测，C 亚稳态不会损坏器件，D 时钟不会停。"
-    },
-    {
-      "id": "bd-030",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "竞争冒险",
-        "毛刺"
-      ],
-      "question": "组合逻辑中，信号经不同路径到达同一个门的延迟不同，输出可能瞬间出现不该有的窄脉冲，称为？",
-      "options": [
-        {
-          "key": "A",
-          "text": "竞争冒险（毛刺），可通过加选通、滤波或同步打拍消除其影响"
-        },
-        {
-          "key": "B",
-          "text": "亚稳态现象，必须用多级触发器组成的同步器才能彻底消除"
-        },
-        {
-          "key": "C",
-          "text": "时钟抖动现象，由晶振相位噪声引起，只能换更高精度晶振"
-        },
-        {
-          "key": "D",
-          "text": "地弹噪声现象，要靠增加去耦电容和电源平面来解决"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**机制**：同一信号沿不同路径延迟不同，到达汇合门有先有后，输出在稳定前冒出一个窄毛刺，叫竞争冒险。\n\n**怎么消除**：输出加寄存器用时钟同步打拍、加选通信号避开跳变瞬间、或加小电容滤波。\n\n**类比**：两个人走不同长短的路到同一门口，错开到达时门会短暂误开。\n\n**对应 STM32**：纯组合逻辑输出在时钟沿采样最稳，所以状态机输出尽量打一拍。\n\n**易错点**：B 亚稳态发生在触发器、C 是电源问题、D 是时钟问题，成因不同。"
-    },
-    {
-      "id": "bd-031",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "Flash",
-        "SRAM",
-        "存储器"
-      ],
-      "question": "STM32 里程序存在 Flash、运行变量存在 SRAM。断电后两者的内容分别会怎样？",
-      "options": [
-        {
-          "key": "A",
-          "text": "两者的内容都不会丢失，断电之后变量和程序都能原样保留"
-        },
-        {
-          "key": "B",
-          "text": "两者的内容都会丢失，重新上电之后必须重新烧录程序"
-        },
-        {
-          "key": "C",
-          "text": "Flash 内容不丢失（非易失），SRAM 内容丢失（易失）"
-        },
-        {
-          "key": "D",
-          "text": "Flash 内容丢失（易失），SRAM 内容不丢失（非易失）"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**Flash**：非易失，靠浮栅/电荷存储，断电后程序仍在，所以代码烧一次就能长期保存。\n\n**SRAM**：易失，靠触发器持续供电保持数据，一断电变量全没。\n\n**类比**：Flash 像写在纸上的笔记，SRAM 像记在脑子里、断电（睡着）就忘。\n\n**对应 STM32**：const 常量可进 Flash，普通全局变量在 SRAM，掉电要保存的数据得写 Flash 或加 EEPROM。\n\n**易错点**：B 说反，C 误以为 SRAM 能保持，D 忽略了 Flash 不丢。"
-    },
-    {
-      "id": "bd-032",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "DRAM",
-        "刷新"
-      ],
-      "question": "DRAM（动态 RAM）用电容存储电荷来表示数据，因此它必须定期“刷新”，原因是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "电容的容量会随温度变小，刷新动作是为了重新校准容值"
-        },
-        {
-          "key": "B",
-          "text": "刷新是为把数据从 Flash 搬到 DRAM，不刷新无法读程序"
-        },
-        {
-          "key": "C",
-          "text": "刷新用来清除 DRAM 里的旧数据，让每个单元都归零"
-        },
-        {
-          "key": "D",
-          "text": "电容会发生漏电，电荷随时间逐渐流失，不刷新数据就会丢失"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**机制**：DRAM 每个存储单元是一个电容加一个管，靠电容有无电荷表示 1/0；电容会漏电，所以每隔几毫秒要读出并重新充电（刷新），否则数据丢失。\n\n**对比 SRAM**：SRAM 用触发器、不用刷新、速度快但单元大、贵；DRAM 密度高、便宜但要刷新。\n\n**类比**：像漏水的杯子，得定期补水，不然就空了。\n\n**对应 STM32**：MCU 片上多用 SRAM（无需刷新）；外接大容量 SDRAM 时控制器要自动发刷新命令。\n\n**易错点**：B 容值不变，C 刷新与搬程序无关，D 刷新是保持数据不是清零。"
-    },
-    {
-      "id": "bd-033",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "易失性",
-        "存储器分类"
-      ],
-      "question": "下列存储器中，属于“非易失、断电后数据仍保留”的一组是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "DRAM、EEPROM、Cache，断电后数据都能继续保留"
-        },
-        {
-          "key": "B",
-          "text": "Flash、EEPROM、ROM，断电后数据都能继续保留"
-        },
-        {
-          "key": "C",
-          "text": "SRAM、Flash、寄存器，断电后数据都能继续保留"
-        },
-        {
-          "key": "D",
-          "text": "SRAM、DRAM、Cache，断电后数据都能继续保留"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**分类**：非易失包括 ROM、Flash、EEPROM；易失包括 SRAM、DRAM、Cache、寄存器，都要持续供电。\n\n**怎么记**：能“烧录/写进去长期保存”的多是非易失，靠电维持的是易失。\n\n**类比**：非易失是硬盘/笔记本，易失是临时草稿。\n\n**对应 STM32**：固件、校准参数放 Flash/EEPROM；堆栈、变量放 SRAM。\n\n**易错点**：B、C、D 里都混入了 SRAM/DRAM/Cache 这些易失件。"
-    },
-    {
-      "id": "bd-034",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "存储器",
-        "程序运行"
-      ],
-      "question": "MCU 为什么用 Flash 存程序、却用 SRAM 存运行中的变量，而不是都用同一种？",
-      "options": [
-        {
-          "key": "A",
-          "text": "Flash 读写速度比 SRAM 快，所以频繁变化的变量应放在 Flash"
-        },
-        {
-          "key": "B",
-          "text": "这两种存储器只是容量大小不同，易失性和读写速度都没有任何实质差别"
-        },
-        {
-          "key": "C",
-          "text": "SRAM 是非易失的，断电后变量不丢，所以比 Flash 更适合存程序"
-        },
-        {
-          "key": "D",
-          "text": "Flash 非易失但写入慢，适合存代码；SRAM 读写快，适合频繁变化的变量"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**权衡**：Flash 非易失、容量大、便宜，但擦写慢、有擦写次数限制，适合存不常改的代码；SRAM 随机读写极快、可无限次改写，但易失、贵，适合频繁变化的变量和堆栈。\n\n**为什么这样分工**：让每种存储器干自己最擅长的事，兼顾“掉电不丢”和“高速改写”。\n\n**类比**：书架（Flash）放长期资料，书桌（SRAM）放正在用的东西。\n\n**对应 STM32**：链接脚本里 .text 放 Flash、.data/.bss/堆栈放 SRAM。\n\n**易错点**：B 速度说反，C SRAM 易失，D 否认两者差别。"
-    },
-    {
-      "id": "bd-035",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "时钟",
-        "同步"
-      ],
-      "question": "数字芯片为什么需要一个时钟信号来驱动？时钟在同步系统里扮演的角色是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "提供芯片工作所需要的电能，时钟频率越高供电电压就越大"
-        },
-        {
-          "key": "B",
-          "text": "用来传输实际数据，时钟线上所承载的就是实际运算结果"
-        },
-        {
-          "key": "C",
-          "text": "只在调试的时候需要，正常运行时可以完全去掉时钟信号不用"
-        },
-        {
-          "key": "D",
-          "text": "提供统一节拍，让所有触发器在同一时刻更新，保证动作有序、可预测"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要**：数字电路里大量触发器要协同动作，时钟提供统一节拍，大家都在沿上更新，前一级结果才不会被提前/延后打乱。\n\n**怎么做到**：用稳定的周期方波做全局基准，所有时序都相对它计算。\n\n**类比**：乐队的指挥/节拍器，所有人跟着同一拍子演奏才不乱。\n\n**对应 STM32**：CPU 取指、外设通信、定时器计数全靠时钟；没时钟内核就不执行指令。\n\n**易错点**：B 时钟不供电，C 时钟不传数据，D 去掉时钟系统无法运行。"
-    },
-    {
-      "id": "bd-036",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "晶振",
-        "RC振荡器"
-      ],
-      "question": "同样是产生时钟，外部晶振（HSE）和内部 RC 振荡器（HSI）相比，正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "RC 振荡器精度比晶振高，对时序要求高的场合应优先用 RC"
-        },
-        {
-          "key": "B",
-          "text": "晶振精度高、稳定但成本高、怕振动；RC 便宜、可快速启动但精度差"
-        },
-        {
-          "key": "C",
-          "text": "晶振不需要任何外部元件，RC 必须外接两个负载电容才能起振"
-        },
-        {
-          "key": "D",
-          "text": "晶振和 RC 精度完全相同，区别只在占用的电路板面积不同"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**晶振**：靠石英机械谐振，频率精度和稳定度高、温漂小，但要外接负载电容、成本高、怕振动。\n\n**RC**：靠电阻电容充放电，集成在片内、上电快、便宜，但精度和温漂较差。\n\n**类比**：晶振像精密机械表，RC 像便宜电子表，够用但不准。\n\n**对应 STM32**：对精度要求高的串口、USB、CAN 用 HSE；要求不高或快速启动可用 HSI。\n\n**易错点**：B 精度说反，D 负载电容是晶振需要的，C 否认精度差别。"
-    },
-    {
-      "id": "bd-037",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "PLL",
-        "倍频"
-      ],
-      "question": "外部晶振常只有 8MHz，但 STM32 内核能跑到 168MHz，靠的是 PLL（锁相环），其作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "产生一个与晶振完全无关的新频率，不需要任何参考时钟的输入"
-        },
-        {
-          "key": "B",
-          "text": "对输入频率倍频（也可分频），用较低参考时钟产生更高的系统时钟"
-        },
-        {
-          "key": "C",
-          "text": "只起滤波的作用，把晶振的抖动滤除掉但不改变输出频率"
-        },
-        {
-          "key": "D",
-          "text": "把输入的电压放大，靠提高供电电压来让内核运行在更高频率"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**机制**：PLL 用反馈环路把外部稳定参考时钟锁定，并按倍频系数（配合分频）产生高很多倍的频率，同时保持与参考同源的稳定度。\n\n**为什么不直接做高频晶振**：高频晶振贵、难、功耗大，用低频高精度晶振+PLL 倍频更划算。\n\n**类比**：用准确的慢节拍做基准，靠齿轮倍频变出快节拍，准头还在。\n\n**对应 STM32**：时钟树里 HSE 经 PLL 倍频到 168MHz 给内核，再分频给各外设。\n\n**易错点**：B 与电压无关，C PLL 必须有参考，D PLL 会改变频率。"
-    },
-    {
-      "id": "bd-038",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "MOS管",
-        "开关"
-      ],
-      "question": "增强型 NMOS 用作开关，要让它从截止变导通，栅源电压 VGS 需满足？",
-      "options": [
-        {
-          "key": "A",
-          "text": "VGS 大于开启阈值 VGS(th)，NMOS 栅极电压要明显高于源极"
-        },
-        {
-          "key": "B",
-          "text": "只看漏源电压 VDS，与栅极电压 VGS 之间没有任何的关系"
-        },
-        {
-          "key": "C",
-          "text": "VGS 小于开启阈值 VGS(th)，栅极电压低于源极时才会导通"
-        },
-        {
-          "key": "D",
-          "text": "VGS 等于 0 即可，NMOS 在零偏置状态时默认完全导通"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**机制**：MOS 是电压控制器件，栅极几乎不取电流；NMOS 当 VGS 超过开启阈值 VGS(th) 时形成导电沟道导通，否则截止。\n\n**为什么是电压控制**：栅极靠电场吸引载流子，不需要持续电流，所以驱动功耗低。\n\n**类比**：栅极像电阀门，电压够高才“吸”开通道。\n\n**对应 STM32**：GPIO 推挽输出里就是一对 PMOS/NMOS；高边 NMOS 驱动还要自举把栅极抬到高于源极。\n\n**易错点**：B 方向反，C 增强型零偏是截止，D 栅极电压才是控制关键。"
-    },
-    {
-      "id": "bd-039",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "三极管",
-        "开关"
-      ],
-      "question": "NPN 三极管当开关用，工作在饱和区（导通）和截止区（关断）。要使其可靠饱和导通，应？",
-      "options": [
-        {
-          "key": "A",
-          "text": "把基极电流减到零，靠集电极自身的电压让管子完全地导通"
-        },
-        {
-          "key": "B",
-          "text": "让基极注入足够大电流，使集电极电流达到饱和、CE 间压降很小"
-        },
-        {
-          "key": "C",
-          "text": "给基极加上反向电压，让发射结反偏来增强其导通能力"
-        },
-        {
-          "key": "D",
-          "text": "只提高集电极的电压，与基极电流的大小没有任何关系"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**机制**：三极管是电流控制器件，基极小电流控制集电极大电流（IC≈βIB）；基极电流足够大让管子进入饱和，CE 压降很小相当于开关闭合；基极电流为零则截止相当于断开。\n\n**对比 MOS**：三极管靠电流、MOS 靠电压；数字开关里 MOS 更省电，所以芯片内部主要用 MOS。\n\n**类比**：基极像开关的“控制手柄”，用小力拨动大电流。\n\n**对应 STM32**：GPIO 驱动三极管要给基极限流电阻，保证饱和又不超基极电流。\n\n**易错点**：B、C 反偏/零电流是截止，D 三极管受基极电流控制。"
-    },
-    {
-      "id": "bd-040",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "开漏",
-        "上拉电阻"
-      ],
-      "question": "开漏（Open-Drain）输出内部只有一个下拉 NMOS、没有上拉 PMOS。关于它的说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "只能主动拉低，输出高电平必须靠外部上拉电阻，可用于电平转换和线与"
-        },
-        {
-          "key": "B",
-          "text": "能够主动输出高电平，不需要任何上拉电阻，和推挽输出完全一样"
-        },
-        {
-          "key": "C",
-          "text": "只能主动输出高电平，拉低要靠外部的下拉电阻才能够实现"
-        },
-        {
-          "key": "D",
-          "text": "开漏输出不能拉低也不能拉高，只能处于高阻悬空的状态中"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**机制**：开漏只有 NMOS 到地，导通时拉低，关断时呈高阻，高电平要靠外部（或内部）上拉电阻把线“拉”上去。\n\n**用途**：多个设备共线（I2C SDA/SCL、1-Wire）、不同电压系统间电平转换、线与逻辑。\n\n**类比**：像只能往下拽的手，松手后靠橡皮筋（上拉电阻）拉回高处。\n\n**对应 STM32**：I2C 引脚必须配开漏+上拉；普通 GPIO 默认推挽能主动拉高拉低。\n\n**易错点**：B 开漏不能主动拉高，C 方向反，D 它能主动拉低。"
-    },
-    {
-      "id": "bd-041",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "冯诺依曼",
-        "哈佛结构"
-      ],
-      "question": "冯诺依曼结构和哈佛结构最核心的区别，在于指令和数据的存储与总线安排。下列对比正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "两者都分开存储和总线，区别只在于外部晶振的最高工作频率不同"
-        },
-        {
-          "key": "B",
-          "text": "冯诺依曼指令数据分开存储；哈佛共用存储和总线，取指访存都要排队"
-        },
-        {
-          "key": "C",
-          "text": "冯诺依曼指令数据共用存储和总线；哈佛分开存储、独立总线，可并行取指访存"
-        },
-        {
-          "key": "D",
-          "text": "两者都共用存储和总线，区别只在于 CPU 一次能处理的数据位数"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**冯诺依曼**：指令和数据放在同一存储空间、共用一条总线，取指和访存不能同时进行。\n\n**哈佛**：指令、数据分开存储并配独立总线，可同一周期一边取指一边读数据，吞吐高。\n\n**类比**：冯诺依曼像一个窗口既取货又取单要排队，哈佛像两个窗口同时办。\n\n**对应 STM32**：Cortex-M 内部 ICode/DCode 总线是哈佛式，对程序员又呈现统一 4GB 地址空间。\n\n**易错点**：B 把两者说反，C、D 否认总线/存储结构这一本质区别。"
-    },
-    {
-      "id": "bd-042",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "统一编址",
-        "独立编址"
-      ],
-      "question": "外设寄存器的访问有“统一编址”和“独立编址”两种方式。ARM Cortex-M 采用统一编址，其含义是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "外设寄存器和内存地址完全相同，读写时由硬件随机决定访问谁"
-        },
-        {
-          "key": "B",
-          "text": "外设寄存器有独立地址空间，必须用专门的 I/O 指令才能访问"
-        },
-        {
-          "key": "C",
-          "text": "外设寄存器和内存共用一个地址空间，用普通的访存指令就能读写外设"
-        },
-        {
-          "key": "D",
-          "text": "外设寄存器不占地址，靠中断号来区分不同的外设和寄存器"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**统一编址（存储器映射 I/O）**：把外设寄存器映射到同一地址空间的特定地址，CPU 用普通的 load/store 指令即可操作，无需专用 I/O 指令。\n\n**独立编址**：I/O 单独空间，要专用指令（如 x86 的 IN/OUT）。\n\n**类比**：统一编址像给每个外设也编上门牌号，和普通房间用同一套寻址规则。\n\n**对应 STM32**：操作 GPIO->ODR、USART->DR 本质就是读写固定地址，指针解引用即可。\n\n**易错点**：B 是独立编址特征，C 用中断号寻址错误，D 地址不可能重复。"
-    },
-    {
-      "id": "bd-043",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "Cache",
-        "高速缓存"
-      ],
-      "question": "CPU 速度远快于主存，直接访问会频繁等待。Cache（高速缓存）缓解这一矛盾的基本依据是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "程序访问具有局部性，近期用到的指令和数据很可能马上再被用到"
-        },
-        {
-          "key": "B",
-          "text": "Cache 是非易失存储器，断电后仍能保留 CPU 正在处理的数据"
-        },
-        {
-          "key": "C",
-          "text": "Cache 用更快的晶振单独驱动，与 CPU 的执行频率完全无关"
-        },
-        {
-          "key": "D",
-          "text": "Cache 容量比主存大，能把整个主存的内容全部复制一份进来"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**原理**：程序存在时间局部性（刚访问的很快再访问）和空间局部性（相邻地址很快被访问），把这些内容放进小而快的 Cache，CPU 多数情况能直接命中，不必等慢速主存。\n\n**为什么能提速**：命中时访问延迟极低，命中率高则平均访问时间大幅下降。\n\n**类比**：把常用文件从远处仓库搬到手边抽屉，取用快。\n\n**对应 STM32**：Cortex-M7 带 L1 I/D Cache，跑 Linux/高性能场景要注意 cache 与 DMA 的一致性。\n\n**易错点**：B Cache 容量小，C 与晶振无关，D Cache 是易失的。"
-    },
-    {
-      "id": "bd-044",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "Cache",
-        "命中率"
-      ],
-      "question": "Cache 命中率指访问能在 Cache 中找到的比例。关于“命中”和“未命中”，正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "未命中时 CPU 自动停机，必须等人工复位之后才能继续执行程序"
-        },
-        {
-          "key": "B",
-          "text": "命中了也要回主存读取；未命中反而直接用 Cache 数据，其速度更快"
-        },
-        {
-          "key": "C",
-          "text": "命中率与程序写法无关，无论怎么去组织代码其命中率都是固定不变"
-        },
-        {
-          "key": "D",
-          "text": "命中直接用 Cache、速度快；未命中回主存调数据替换进 Cache"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**命中**：数据已在 Cache，直接访问、延迟低。\n\n**未命中**：Cache 里没有，需到主存读取，并按替换策略把数据块载入 Cache，这一拍较慢。\n\n**为什么关注命中率**：平均访问时间 = 命中时间 + 未命中率 × 未命中代价，命中率越高越快。\n\n**类比**：手边抽屉有就直接拿，没有才跑仓库、顺便把相关东西一起带回。\n\n**对应 STM32**：连续访问顺序数组、紧凑代码命中率高；随机跳转会拉低命中率。\n\n**易错点**：B 说反，C 未命中不致命，D 代码组织确实影响命中率。"
-    },
-    {
-      "id": "bd-045",
-      "category": "单板硬件",
+      "id": "v2-mcu-dma-1",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
       "difficulty": 2,
       "tags": [
         "DMA",
-        "数据搬运"
+        "NDTR",
+        "ST7789",
+        "分块传输"
       ],
-      "question": "DMA（直接存储器访问）控制器能在不经过 CPU 的情况下搬运数据。它主要解决的问题是？",
+      "question": "在你的 STM32F407 天气时钟项目里，驱动 `240 × 320` 分辨率的 ST7789 屏幕（RGB565，每像素 1 个 16 位半字，共 `76800` 半字）用 SPI2+DMA1 整屏刷新时，你定位到一个硬件上限导致单次 DMA 启动刷不完整屏、必须分块传输。该硬件上限的直接根源是？",
       "options": [
         {
           "key": "A",
-          "text": "CPU 不会做加法运算，DMA 专门负责执行算术和逻辑类的指令"
+          "text": "STM32F407 的 SPI2 单次片选 CS 拉低期间最多只允许发送 32768 字节，超出硬件自动拉高 CS"
         },
         {
           "key": "B",
-          "text": "主存的容量不够，DMA 通过压缩数据来腾出更多的可用存储空间"
+          "text": "DMA 数据项计数寄存器 `NDTR` 为 16 位无符号（最大 65535），单次传输无法装下 76800 个半字"
         },
         {
           "key": "C",
-          "text": "大批量搬运占用 CPU，DMA 让外设与内存交换、CPU 并行做别的"
+          "text": "ST7789 的 GRAM 显存被强制分成上下两半，每写完 65535 像素必须发一次硬件复位命令"
         },
         {
           "key": "D",
-          "text": "中断响应太慢，DMA 用来替代中断、完全取消掉所有的中断源"
+          "text": "FreeRTOS 的二值信号量计数值上限为 65535，超过该像素数会导致释放信号量时发生溢出"
         }
       ],
-      "answer": "C",
-      "explanation": "**为什么需要**：像 ADC 连续采样、串口收发大块数据，若每字节都靠 CPU 搬，会占用大量时间。\n\n**怎么做到**：DMA 获得总线控制权后，直接在内存与外设（或内存与内存）间搬数据，搬完发中断通知 CPU，期间 CPU 可执行其他任务。\n\n**类比**：老板不必亲自搬每箱货，交给搬运工（DMA），自己继续处理决策。\n\n**对应 STM32**：ADC+DMA、SPI+DMA、UART+DMA 是高频用法，省 CPU、降中断频率。\n\n**易错点**：B DMA 不做运算，C 不压缩数据，D DMA 与中断配合而非取消中断。"
+      "answer": "B",
+      "explanation": "完美呼应你简历里亲手踩过并解决的真实亮点：`240 × 320 = 76800` 个 RGB565 半字（按字节算更是 `153600` 字节），而 STM32 DMA 控制器的 `SxNDTR`（Number of Data Register）只有 **16 位宽（`0 ~ 65535`）**！如果你直接把 `76800` 强塞进 `uint16_t` 长度参数，高位直接被截断成 `76800 - 65536 = 11264` 半字，结果屏幕每次只刷出顶部十几行就停了！所以必须按 ≤ 65535 半字（比如两块 38400 或按行分块）循环触发 DMA，并在每次 DMA 完成中断释放二值信号量衔接下一块，才能无缝完成整屏零轮询刷新。"
     },
     {
-      "id": "bd-046",
-      "category": "单板硬件",
+      "id": "v2-mcu-dma-2",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
       "difficulty": 3,
       "tags": [
         "DMA",
-        "总线仲裁"
+        "双缓冲",
+        "半满中断",
+        "UART"
       ],
-      "question": "DMA 搬运数据时也要使用系统总线，而 CPU 同样需要总线。两者如何协调？",
+      "question": "在高速串口持续接收数据流或 ADC 连续高速采样时，单缓冲区普通 DMA 容易出现“CPU 正在解析缓冲前半段、DMA 新一轮覆盖写进来”的数据撕裂问题。利用 DMA **循环模式（Circular）+ 半传输完成中断（HT）+ 传输完成中断（TC）** 实现乒乓双缓冲的核心机制是？",
       "options": [
         {
           "key": "A",
-          "text": "DMA 优先级永远最低，必须等 CPU 完全停机后才能开始搬运"
+          "text": "HT 触发时硬件自动暂停 DMA 时钟直到 CPU 读完前半段，再由软件手动重启 DMA 搬运后半段"
         },
         {
           "key": "B",
-          "text": "由软件轮流手动切换，每次搬运都要程序员手动暂停 CPU 运行"
+          "text": "HT 时 CPU 读前半段且 DMA 写后半段；TC 时 CPU 读后半段且 DMA 回绕写前半段"
         },
         {
           "key": "C",
-          "text": "DMA 和 CPU 各有一条独立总线，任何时候都能同时访问同一内存"
+          "text": "DMA 循环模式会自动在堆上动态申请第二块新缓冲区，把旧缓冲区交给 CPU 慢慢解析后再 `free`"
         },
         {
           "key": "D",
-          "text": "由总线仲裁器按优先级分配，DMA 请求总线时 CPU 暂停访存、让出总线"
+          "text": "HT 和 TC 中断会把总线带宽加倍，使 CPU 和 DMA 能在同一时钟周期同时读写同一个字节地址"
         }
       ],
-      "answer": "D",
-      "explanation": "**机制**：DMA 要搬数据前发总线请求，总线仲裁器根据优先级把总线使用权交给 DMA，CPU 在这几个周期暂停访存（可继续做不占总线的事），结束后总线归还。\n\n**为什么感觉不到明显卡顿**：DMA 每次只占很短的总线周期，且整体效率高。\n\n**类比**：搬运工要过通道时，调度员临时让行，用完通道立刻归还。\n\n**对应 STM32**：DMA 与 Cache 共享内存时要注意一致性，DMA 缓冲区常做 cache 维护或置非缓存。\n\n**易错点**：B 没有完全独立的双总线，C DMA 可配高优先级，D 仲裁由硬件自动完成。"
+      "answer": "B",
+      "explanation": "乒乓缓冲（Ping-Pong / Double Buffering）是嵌入式高速零丢包采集的王牌架构：把一块连续数组 `buf[2 * N]` 逻辑一分为二，开循环模式让 DMA 永不停歇地往里搬。当搬满前半段 `buf[0..N-1]` 时硬件触发 **HT（Half Transfer）** 中断，此时 DMA 无缝继续往后半段 `buf[N..2N-1]` 写，CPU 可以安心从容地把前半段拷走或做 FFT/滤波；当搬满后半段触发 **TC（Transfer Complete）** 时，DMA 立刻自动回绕去写前半段，CPU 接手处理后半段！只要 CPU 处理一半缓冲的耗时小于 DMA 填满另一半的时间，就能做到**连续无限流零丢包、零覆盖**（STM32F4 的 DMA 甚至还原生提供硬件双缓冲模式 `DBM`，直接配 `M0AR`/`M1AR` 两根独立指针自动切换）。"
     },
     {
-      "id": "bd-047",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "中断",
-        "处理流程"
-      ],
-      "question": "一个中断从触发到处理完成，典型的先后顺序是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "中断请求→恢复现场→执行服务程序→保存现场→返回主程序"
-        },
-        {
-          "key": "B",
-          "text": "保存现场→中断请求→恢复现场→执行服务程序→返回主程序"
-        },
-        {
-          "key": "C",
-          "text": "跳转到服务程序→中断请求→保存现场→返回主程序→恢复现场"
-        },
-        {
-          "key": "D",
-          "text": "中断请求→保存现场→跳转到中断服务程序执行→恢复现场→返回主程序"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**流程**：外设发中断请求 → CPU 在当前指令结束后响应、自动保存现场（压栈关键寄存器）→ 查中断向量表跳到对应 ISR 执行 → 处理完恢复现场（出栈）→ 返回被打断处继续。\n\n**为什么先保存现场**：ISR 会用到寄存器，不保存就会破坏主程序正在用的数据。\n\n**类比**：临时被叫去接电话，先在书页折角（保存现场），接完回来接着看。\n\n**对应 STM32**：Cortex-M 硬件自动压栈、取向量，ISR 里处理标志位，退出用 BX LR 自动出栈。\n\n**易错点**：B、C、D 都把保存/恢复现场或请求的顺序打乱了。"
-    },
-    {
-      "id": "bd-048",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "中断优先级",
-        "嵌套"
-      ],
-      "question": "关于中断优先级和中断嵌套，下列说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "低优先级中断可打断高优先级 ISR，任何中断都能够随时去嵌套"
-        },
-        {
-          "key": "B",
-          "text": "中断优先级只决定上电顺序，与运行时能否嵌套都没有任何关系"
-        },
-        {
-          "key": "C",
-          "text": "高优先级中断可打断低优先级 ISR 形成嵌套；同级不能互相打断"
-        },
-        {
-          "key": "D",
-          "text": "所有中断严格按先来后到，一旦进入 ISR 就绝不可能被打断"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**机制**：NVIC 给每个中断分配优先级，数值越小优先级越高；高优先级中断到来时可抢占低优先级 ISR，实现嵌套；同级之间要等当前 ISR 结束。\n\n**为什么需要优先级**：紧急事件（如故障、实时控制）要能立刻响应，不能被普通任务阻塞。\n\n**类比**：火警响了能打断普通会议，普通访客不能打断正在处理的紧急事件。\n\n**对应 STM32**：NVIC 分抢占优先级和子优先级，配置不当会导致该抢占的不响应或异常。\n\n**易错点**：B 抢占方向反，C 否认嵌套，D 优先级与上电顺序无关。"
-    },
-    {
-      "id": "bd-049",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "TVS",
-        "防护器件"
-      ],
-      "question": "接口处常并一个 TVS 管（瞬态电压抑制二极管）做防护。它的工作原理是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "正常时持续导通分压，出现过压时反而关断、把浪涌直接放进后级芯片"
-        },
-        {
-          "key": "B",
-          "text": "靠串联在信号线里增大电阻，把浪涌电流限制到很小而不钳位电压"
-        },
-        {
-          "key": "C",
-          "text": "正常时几乎不工作，出现过压瞬态时迅速导通把电压钳位、泄放浪涌能量"
-        },
-        {
-          "key": "D",
-          "text": "把瞬态能量储存起来再缓慢释放，全程不产生任何热量和损耗"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要**：静电、浪涌等瞬态高压可达数千伏，会瞬间击穿芯片。\n\n**怎么做到**：TVS 平时截止、不影响电路，一旦电压超过击穿值，皮秒级导通把电压钳位在安全范围并泄放能量，过后自动恢复。\n\n**类比**：像限压安全阀，压力一超就打开泄压，正常时关闭。\n\n**对应 STM32**：USB、电源入口、对外连接器常放 TVS；选型要看反向工作电压、钳位电压和功率。\n\n**易错点**：B 动作说反，C TVS 是并联钳位不是串联限流，D 浪涌能量主要变成热。"
-    },
-    {
-      "id": "bd-050",
-      "category": "单板硬件",
+      "id": "v2-mcu-dma-3",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
       "difficulty": 3,
       "tags": [
-        "MOV",
-        "压敏电阻"
+        "DMA",
+        "STM32F407",
+        "总线矩阵",
+        "CCM RAM"
       ],
-      "question": "MOV（压敏电阻）也是常用的浪涌防护元件，关于它的特性正确的是？",
+      "question": "在 STM32F407VET6 工程中，有人为了省主 SRAM，把 SPI2 刷屏缓冲区或串口 DMA 接收数组通过链接脚本放到了 64KB 的 **CCM RAM（`0x10000000`）** 中，结果启动 DMA 后屏幕全黑/接收全 0 且触发传输错误（TEIF）。最根本的硬件原因是？",
       "options": [
         {
           "key": "A",
-          "text": "它串联在主回路里限制正常工作电流，平时电阻很大、压降明显"
+          "text": "F407 的 CCM RAM 仅直连内核 D-Bus、未接 AHB 总线矩阵，DMA 物理无法访问"
         },
         {
           "key": "B",
-          "text": "电压超过阈值时电阻急剧变小、泄放浪涌；但多次承受大冲击会老化失效"
+          "text": "CCM RAM 仅支持 8 位单字节访问，不支持 ST7789 刷屏所需的 16 位半字 DMA 搬运"
         },
         {
           "key": "C",
-          "text": "电压越高电阻越大，靠阻断电流来防护，且无论冲击多少次都不老化"
+          "text": "CCM RAM 的访问速度比主 SRAM 慢 4 倍，导致 SPI2+DMA1 在高频传输时发生超时溢出"
         },
         {
           "key": "D",
-          "text": "只能防护静电、不能吸收浪涌，响应速度比 TVS 快很多"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**机制**：MOV 并联在电路，两端电压超过压敏电压时电阻急剧下降，把浪涌电流泄放、钳住电压；正常时电阻很高、几乎不耗电。\n\n**与 TVS 区别**：MOV 能承受较大能量、成本低，但响应慢一些、有老化问题（多次大冲击后漏电流增大、性能下降）；TVS 响应快、钳位更低。\n\n**类比**：像可反复使用的泄压阀，但每次大动作都有磨损。\n\n**对应 STM32**：电源入口常用 MOV，信号接口多用 TVS，有时两者级联。\n\n**易错点**：B 电阻特性说反，C MOV 是并联，D 它能吸收浪涌、响应通常慢于 TVS。"
-    },
-    {
-      "id": "bd-051",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "GDT",
-        "气体放电管"
-      ],
-      "question": "GDT（气体放电管）用密封气体间隙放电来泄放大浪涌。关于它的特点，正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "它串联在信号线里面，靠增大电阻把浪涌电流限制到零值"
-        },
-        {
-          "key": "B",
-          "text": "通流容量很小、寄生电容很大，只能用于板内芯片级的精细防护"
-        },
-        {
-          "key": "C",
-          "text": "通流容量大、寄生电容小，适合前级大浪涌；放电后有续流、响应较慢"
-        },
-        {
-          "key": "D",
-          "text": "靠半导体结钳位，响应比 TVS 更快、且不会产生续流的问题"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**机制**：电压高到一定程度，管内气体被击穿放电，提供低阻通路泄放很大的浪涌电流；浪涌过后若两端仍有工作电压，可能维持“续流”，需要配合其他器件关断。\n\n**特点**：通流能力大、绝缘电阻高、寄生电容小（适合高速线），但响应较慢、有续流。\n\n**类比**：像大型泄洪闸，能扛大洪水，但闸门反应慢、关闭有时滞后。\n\n**对应 STM32**：多级防护常按 GDT（前级大能量）→ MOV/电阻 → TVS（后级精细钳位）逐级配合。\n\n**易错点**：B 容量特性说反，C GDT 是气体放电非半导体结，D 它是并联泄放。"
-    },
-    {
-      "id": "bd-052",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "二极管",
-        "防反接"
-      ],
-      "question": "二极管最基本的特性是单向导电。利用这一特性，在电源入口串一个二极管可以实现？",
-      "options": [
-        {
-          "key": "A",
-          "text": "把交流变成双向都通，让电流在两个方向上都能自由流动"
-        },
-        {
-          "key": "B",
-          "text": "把输入电压倍压，无论正接反接都能输出两倍的稳定电压"
-        },
-        {
-          "key": "C",
-          "text": "防电源反接，正接时导通、反接时截止，避免电池装反损坏后级电路"
-        },
-        {
-          "key": "D",
-          "text": "限制最大输出电流，过流时自动熔断、相当于一次性保险丝"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**特性**：二极管正向偏置（阳极电压高于阴极约 0.7V，硅管）时导通，反向偏置时截止，电流只能单向通过。\n\n**防反接原理**：电池正接时二极管导通供电；装反时二极管截止，电路不通，保护后级。\n\n**代价**：正向导通有压降和损耗，大电流场景常用理想二极管（MOS 控制）替代。\n\n**类比**：像单向旋转门，只允许一个方向通过。\n\n**对应 STM32**：板上电源入口、外设供电常见防反接二极管或 MOS 方案。\n\n**易错点**：B 二极管不能倍压，C 它正是阻止双向，D 它不熔断、可恢复。"
-    },
-    {
-      "id": "bd-053",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "电容",
-        "通交隔直"
-      ],
-      "question": "电容在电路里有“通交流、隔直流”的说法。其本质原因是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "电容只在直流时充电，对任何的交流信号都完全阻断、无法通过"
-        },
-        {
-          "key": "B",
-          "text": "电容靠充放电工作，电压变化时才有充放电电流；稳态直流下相当于开路"
-        },
-        {
-          "key": "C",
-          "text": "电容对交流的电阻无穷大，对直流反而完全短路、电流最大"
-        },
-        {
-          "key": "D",
-          "text": "电容内部能让电荷直接穿过介质，直流也能持续导通、不产生压降"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**机制**：电容两端电压变化时就充电或放电，形成电流；交流电压一直在变，所以持续有充放电电流，看似“通”；直流稳定后不再充放电，电流为零，相当于“隔”。\n\n**关键**：电荷并没有真正穿过绝缘介质，只是在两极板间进出。\n\n**类比**：像隔了一层弹性膜的水管，水来回推（交流）膜会动，单向恒压（直流）推一下就不动了。\n\n**对应 STM32**：去耦、旁路、耦合电容都利用这一特性；电容不能用来传直流。\n\n**易错点**：B 电荷不穿介质，C、D 把交直流特性说反。"
-    },
-    {
-      "id": "bd-054",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "电感",
-        "通直阻交"
-      ],
-      "question": "电感的特性与电容相对，常概括为“通直流、阻交流”。其本质原因是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "电感靠电场来储能，稳态直流下相当于开路、完全不通电流"
-        },
-        {
-          "key": "B",
-          "text": "电感对直流的阻抗无穷大，对交流反而完全短路、其电流最大"
-        },
-        {
-          "key": "C",
-          "text": "电感只允许交流通过，对任何的直流都彻底阻断、不通电"
-        },
-        {
-          "key": "D",
-          "text": "电感产生感应电动势阻碍电流变化，直流稳态近似短路，交流下阻抗大"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**机制**：电感的感应电动势总是阻碍电流变化（楞次定律）；直流稳定后电流不变、感应电动势为零，仅靠线圈很小的电阻，近似短路；交流电流一直在变，电感持续“反抗”，频率越高阻抗越大。\n\n**储能**：电感把能量存在磁场里，电容存在电场里。\n\n**类比**：像水轮有惯性，平稳水流（直流）顺畅通过，忽快忽慢（交流）时惯性阻碍变化。\n\n**对应 STM32**：开关电源靠电感储能，磁珠利用类似原理在高频呈高阻抗。\n\n**易错点**：B 交直流特性说反，C 电感靠磁场非电场，D 它通直流。"
-    },
-    {
-      "id": "bd-055",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "PID",
-        "控制理论"
-      ],
-      "question": "PID 控制器由比例 P、积分 I、微分 D 三部分组成。关于三个环节的作用，正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "P 消除长期静差，I 看当前误差，D 负责把误差给放大"
-        },
-        {
-          "key": "B",
-          "text": "P 预判变化趋势，I 看当前误差，D 消除长期积累的静差"
-        },
-        {
-          "key": "C",
-          "text": "三个环节作用完全相同，区别只在于参数的单位不同而已"
-        },
-        {
-          "key": "D",
-          "text": "P 看当前误差，I 消除长期静差，D 预判误差趋势、抑制超调"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**比例 P**：输出与当前误差成正比，误差越大调节越猛，但单用常有静差。\n\n**积分 I**：对误差随时间累积，只要有误差就一直加调节量，最终消除静差，但过强易超调振荡。\n\n**微分 D**：看误差变化速度，提前“刹车”，抑制超调、改善动态，但对噪声敏感。\n\n**类比**：P 像当下用力，I 像记住旧账，D 像预判趋势。\n\n**对应 STM32**：电机调速、温控、平衡车常用数字 PID，在定时中断里按固定周期计算。\n\n**易错点**：B、C 把三个环节作用错位，D 否认其区别。"
-    },
-    {
-      "id": "bd-056",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "译码器",
-        "数字逻辑"
-      ],
-      "question": "译码器（如 3-8 译码器 74HC138）把输入的二进制编码翻译成对应的输出。其典型功能是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "同一时刻只有对应编码那一路输出有效，其余无效，用于片选和地址译码"
-        },
-        {
-          "key": "B",
-          "text": "把并行数据转换成串行数据，只用于通信接口的并串转换等场合"
-        },
-        {
-          "key": "C",
-          "text": "把所有输出同时置为有效，与输入编码无关，用于同时选中所有的芯片"
-        },
-        {
-          "key": "D",
-          "text": "对输入脉冲进行计数，输出累计的脉冲个数，其功能与计数器相同"
+          "text": "CCM RAM 是只读存储区，只能存放常量字库而不能用于变量写入"
         }
       ],
       "answer": "A",
-      "explanation": "**机制**：n 位输入编码对应 2^n 路输出，某一输入组合只激活其中一路，其余保持无效。\n\n**用途**：地址译码（根据高位地址选中某片存储器/外设）、片选扩展、数码管位选。\n\n**类比**：像电梯按钮，按哪个编码就只点亮对应楼层，不会全亮。\n\n**对应 STM32**：扩展多个片选、数码管动态扫描、外部存储器地址译码都用到译码器思想。\n\n**易错点**：B 输出不会全有效，C 计数是计数器的活，D 译码器不做并串转换。"
+      "explanation": "这是 STM32F407 真实项目（尤其是 FreeRTOS 堆放哪儿、DMA 缓冲放哪儿）里极其著名的芯片级硬坑！STM32F407 总共 192KB RAM，其实分成 **128KB 主 SRAM（`0x20000000`）+ 64KB CCM RAM（Core Coupled Memory，`0x10000000`）**。翻看 F407 参考手册的 Bus Matrix 框图一眼震惊：CCM RAM 直接焊在 CPU 内核的 D-Bus 上（零等待极速，适合放 FreeRTOS 任务栈、算法临时变量），但 **DMA1 和 DMA2 根本没有连线通往 CCM RAM**！一旦把 DMA 缓冲区放进 CCM（比如把 FreeRTOS 堆全丢进 CCM 后又用 `pvPortMalloc` 分配了 DMA 缓冲），DMA 一访问立刻报 Transfer Error！同理，F407 上只有 **DMA2** 连了外设和内存双端口，**DMA1 不支持 Memory-to-Memory 搬运**，选错 DMA 控制器也会直接不干活。"
     },
     {
-      "id": "bd-057",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "计数器",
-        "数字逻辑"
-      ],
-      "question": "计数器对输入脉冲的个数进行累计。关于它的功能和应用，正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "把输入编码翻译成对应输出，用于片选，其功能与译码器相同"
-        },
-        {
-          "key": "B",
-          "text": "只能计到固定值后永久锁死，不能清零、也不能循环地计数"
-        },
-        {
-          "key": "C",
-          "text": "对模拟电压连续采样，输出与脉冲个数无关的模拟电压值"
-        },
-        {
-          "key": "D",
-          "text": "每来一个脉冲计数值加一（或减一），可用于分频、计时和事件计数"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**机制**：触发器级联组成，每来一个有效沿计数值变化一次；计满溢出可产生进位或清零循环。\n\n**用途**：脉冲计数、频率测量、分频（n 位计数器最高位就是 2^n 分频）、配合时钟做计时。\n\n**类比**：像里程表/跳绳计数器，每动一下数字加一。\n\n**对应 STM32**：定时器内部就是可编程计数器，输入捕获、PWM、脉冲测量都建立在计数原理上。\n\n**易错点**：B 是译码器功能，C 可清零可循环，D 计数器处理数字脉冲不采样模拟电压。"
-    },
-    {
-      "id": "bd-058",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "浴盆曲线",
-        "可靠性"
-      ],
-      "question": "产品失效率随时间变化的“浴盆曲线”分三个阶段。其三个阶段依次是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "早期失效期（高快降）→偶然失效期（低平稳）→耗损失效期（再升高）"
-        },
-        {
-          "key": "B",
-          "text": "偶然失效期→早期失效期→耗损失效期，其失效率始终保持恒定"
-        },
-        {
-          "key": "C",
-          "text": "耗损失效期→偶然失效期→早期失效期，其失效率持续下降"
-        },
-        {
-          "key": "D",
-          "text": "早期失效期→耗损失效期→偶然失效期，其曲线呈直线上升"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**早期失效期**：因制造缺陷，初期失效率较高，随次品被淘汰快速下降（可通过老化筛选提前剔除）。\n\n**偶然失效期**：失效率低且基本恒定，是产品正常服役的主要阶段。\n\n**耗损失效期**：元件老化磨损，失效率再次上升。\n\n**类比**：像人一生，婴儿期风险高、青壮年期平稳、老年期故障增多，曲线形似浴盆。\n\n**对应 STM32**：出厂前做老化测试（burn-in）就是为了跨过早期失效期，让用户拿到处于平稳期的产品。\n\n**易错点**：B、C、D 都把阶段顺序或失效率走势搞错了。"
-    },
-    {
-      "id": "bd-059",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "热设计",
-        "散热"
-      ],
-      "question": "功率器件发热会使结温升高、可靠性下降。常用的散热手段不包括下列哪一项？",
-      "options": [
-        {
-          "key": "A",
-          "text": "加散热片、导热垫，把热量从芯片外壳传导到更大面积散出"
-        },
-        {
-          "key": "B",
-          "text": "用风扇强迫风冷，或在高功率场景采用液冷带走热量"
-        },
-        {
-          "key": "C",
-          "text": "增加铜箔面积、多打过孔，利用 PCB 本身作为散热面"
-        },
-        {
-          "key": "D",
-          "text": "提高芯片的工作结温上限，让器件在远超额定温度下长期运行"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么要散热**：芯片结温超过额定值会加速老化、甚至损坏，温度每升高可靠性明显下降。\n\n**正确手段**：散热片/导热垫（传导）、风扇/液冷（对流）、PCB 铜箔和热过孔（板级散热），核心是把热尽快导走、降低结温。\n\n**类比**：给发热的发动机加散热片和风扇，而不是让它更烫。\n\n**对应 STM32**：电源、MOS 等发热器件布局要留散热空间，数据手册会给结温范围和热阻参数。\n\n**易错点**：A 是危险错误做法，额定结温不能突破，其余三项都是有效散热手段。"
-    },
-    {
-      "id": "bd-060",
-      "category": "单板硬件",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "示波器",
-        "逻辑分析仪"
-      ],
-      "question": "调试时示波器和逻辑分析仪都能观察信号。两者最主要的区别是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "示波器只看数字 0/1，逻辑分析仪只看模拟电压的波形细节"
-        },
-        {
-          "key": "B",
-          "text": "逻辑分析仪能测电压纹波，示波器只能解码数字通信协议"
-        },
-        {
-          "key": "C",
-          "text": "两者完全相同，都只能同时观察一路信号、不能解析通信协议"
-        },
-        {
-          "key": "D",
-          "text": "示波器看真实模拟波形、电压细节；逻辑分析仪看多路数字电平时序"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**示波器**：采集连续模拟波形，能看电压幅值、上升沿、纹波、毛刺、噪声，通道数较少。\n\n**逻辑分析仪**：通道多，按阈值把信号判成 0/1，擅长同时看多路数字时序、总线状态并直接解码 SPI/I2C/UART 等协议。\n\n**类比**：示波器像高清相机看清细节，逻辑分析仪像同时盯很多条线的“数字状态记录员”。\n\n**对应 STM32**：查电源质量、信号边沿用示波器；查总线时序、协议握手用逻辑分析仪。\n\n**易错点**：B、D 把两者用途说反，C 否认其区别和多通道能力。"
-    },
-    {
-      "id": "nc-001",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "整数提升",
-        "隐式转换",
-        "类型"
-      ],
-      "question": "下面代码中，`a + b` 这一步实际是按哪种类型计算的？\n```c\nuint8_t a = 200, b = 100;\nuint16_t c = a + b;\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "按 int 计算，赋值时再截断"
-        },
-        {
-          "key": "B",
-          "text": "按 unsigned 直接计算"
-        },
-        {
-          "key": "C",
-          "text": "按 uint8_t 直接计算"
-        },
-        {
-          "key": "D",
-          "text": "按 uint16_t 直接计算"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么需要这条规则**：CPU 的运算单元（ALU）天然按机器字长工作，32 位 MCU 上没有“8 位加法器”这种独立硬件，小于 int 的类型没法直接送进去算。\n\n**怎么做到**：C 规定，凡是秩（rank）低于 int 的整数类型（uint8_t、int8_t、char）在参与运算前，先做**整数提升**，统一提升为 int（若 int 能容纳原类型全部取值）。所以 `a + b` 先变成两个 int 相加得 300，最后赋值给 uint16_t 时才落回 16 位。\n\n**类比**：像两个小学生（8 位）要进成人考场（32 位 ALU），进门先统一发成人准考证（提升为 int），考完再按目标座位缩回去。\n\n**STM32 对应**：在 STM32（32 位）上处理 ADC 的 8/16 位采样数据、做累加平均时，中间结果其实是 int，写 `uint32_t sum += adc_val;` 不会因为 adc_val 是 16 位就溢出。\n\n**易错点**：别以为两个 uint8_t 相加会在 255 处回绕——回绕只发生在“赋值回窄类型”时，运算过程是 int，不会丢位。"
-    },
-    {
-      "id": "nc-002",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "截断",
-        "隐式转换",
-        "无符号"
-      ],
-      "question": "把超出范围的值赋给无符号窄变量，结果是？\n```c\nuint8_t a = 300;\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "300"
-        },
-        {
-          "key": "B",
-          "text": "44"
-        },
-        {
-          "key": "C",
-          "text": "255"
-        },
-        {
-          "key": "D",
-          "text": "0"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么需要**：uint8_t 只有 8 位、能表示 0~255，装不下 300，硬件上高位无处存放。\n\n**怎么做到**：无符号整数转换是**模 2^N** 取余。8 位即模 256，300 mod 256 = 44，等价于只保留低 8 位（300 = 0x12C，低 8 位是 0x2C = 44）。\n\n**STM32 对应**：给 8 位寄存器字段、DMA 传输长度（若用 uint8_t）赋大值时会被静默截断，且**无符号回绕是良定义行为**，不会触发异常。\n\n**易错点**：这不是“饱和到 255”，而是绕回取模；想要钳位到 255 得自己写 `if (x > 255) x = 255;`。"
-    },
-    {
-      "id": "nc-003",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "有符号",
-        "无符号",
-        "隐式转换",
-        "比较"
-      ],
-      "question": "下面的判断结果是什么？\n```c\nuint32_t u = 10;\nint i = -20;\nif (i < u) {\n    /* 分支甲 */\n} else {\n    /* 分支乙 */\n}\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "编译报错，有符号无符号不能比较"
-        },
-        {
-          "key": "B",
-          "text": "结果不确定，取决于运行时刻"
-        },
-        {
-          "key": "C",
-          "text": "走分支甲，因为 -20 小于 10"
-        },
-        {
-          "key": "D",
-          "text": "走分支乙，i 被转成很大的无符号数"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要**：比较要求两边类型一致才能比，硬件不能直接拿一个有符号数和无符号数比大小。\n\n**怎么做到**：按**寻常算术转换**，当 int 与 unsigned int 同宽时，int 被转换为 unsigned int。-20 转成无符号是 4294967276（2^32 - 20），它远大于 10，于是 `i < u` 为假，走分支乙。\n\n**类比**：负数被重新解读成“超大正数”，就像温度计的零下刻度被当成另一种刻度上的巨大数字。\n\n**STM32 对应**：拿 `int` 状态量和 `uint32_t` 寄存器值、size_t 长度比较时极易踩坑，例如 `if (len - offset > 0)` 在 len<offset 时会变成无符号大正数。\n\n**易错点**：编译器通常只给 warning 不报 error；比较前先统一类型或显式判断 `if (i < 0 || (uint32_t)i < u)`。"
-    },
-    {
-      "id": "nc-004",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "截断",
-        "大小端",
-        "赋值"
-      ],
-      "question": "宽变量赋值给窄变量，保留的是哪部分？\n```c\nuint16_t x = 0x1234;\nuint8_t y = x;\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "0x34"
-        },
-        {
-          "key": "B",
-          "text": "0x00"
-        },
-        {
-          "key": "C",
-          "text": "0x3412"
-        },
-        {
-          "key": "D",
-          "text": "0x12"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**怎么做到**：16 位赋给 8 位，保留**低 8 位**，0x1234 的低字节是 0x34。这与大小端无关——大小端只决定多字节在内存里的排列顺序，转换规则永远是保留低位。\n\n**STM32 对应**：读 16 位 DR 后取低字节、把 16 位计数结果存进 8 位缓冲时，拿到的都是低字节。\n\n**易错点**：想取高字节要显式 `(x >> 8)`，不能靠赋值。"
-    },
-    {
-      "id": "nc-005",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "char",
-        "符号性",
-        "可移植性"
-      ],
-      "question": "裸 `char` 到底是有符号还是无符号，由什么决定？",
-      "options": [
-        {
-          "key": "A",
-          "text": "C 标准规定它一定无符号"
-        },
-        {
-          "key": "B",
-          "text": "C 标准规定它一定有符号"
-        },
-        {
-          "key": "C",
-          "text": "由编译器和平台的实现决定"
-        },
-        {
-          "key": "D",
-          "text": "由变量的命名来决定"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要关注**：char 的符号性会影响 `char c = 0x80; if (c > 0)` 这类判断，跨平台结果可能相反。\n\n**怎么做到**：C 标准把裸 char 的符号性留给实现（implementation-defined）。x86 GCC、ARM GCC 默认 char 一般有符号；而部分 DSP、某些编译器默认无符号。\n\n**STM32 对应**：处理串口字节、协议帧时，若要做数值比较，应显式用 `uint8_t`/`int8_t`，不要依赖裸 char 的符号性，保证三端、跨编译器一致。\n\n**易错点**：`char c = 200;` 在有符号 char 上是负数，比较和扩展时会出意外。"
-    },
-    {
-      "id": "nc-006",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "隐式转换",
-        "浮点",
-        "类型提升"
-      ],
-      "question": "下面代码输出的 c 是多少？\n```c\nint a = 5;\ndouble b = 2.0;\ndouble c = a / b;\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "3"
-        },
-        {
-          "key": "B",
-          "text": "2"
-        },
-        {
-          "key": "C",
-          "text": "2.5"
-        },
-        {
-          "key": "D",
-          "text": "2.0"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**怎么做到**：int 与 double 运算时，int 被提升为 double，5.0 / 2.0 是浮点除法，得 2.5。\n\n**STM32 对应**：带 FPU 的 STM32F4 上做滤波、标度变换时，只要除数或被除数之一是浮点，就走浮点除法；否则是整数除法。\n\n**易错点**：对比下一题 `a / b` 两个都是 int 的情况，差别就在有没有触发浮点提升。"
-    },
-    {
-      "id": "nc-007",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "整数除法",
-        "截断",
-        "浮点"
-      ],
-      "question": "下面的 c 是多少？\n```c\nint a = 5, b = 2;\ndouble c = a / b;\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "2.0"
-        },
-        {
-          "key": "B",
-          "text": "3.0"
-        },
-        {
-          "key": "C",
-          "text": "2.5"
-        },
-        {
-          "key": "D",
-          "text": "2.500000"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么容易错**：很多人看到左边是 double 就以为结果是 2.5。\n\n**怎么做到**：`a / b` 两边都是 int，**先做整数除法**（向零截断）得 2，然后 int 2 才转成 double 2.0。赋值目标的类型不参与右边运算的决定。\n\n**STM32 对应**：写比例、百分比 `double ratio = used / total;` 会恒为 0，正确写法是 `(double)used / total`，先强转一个操作数。\n\n**易错点**：整数除法向零截断，5/2=2、(-5)/2=-2，不四舍五入。"
-    },
-    {
-      "id": "nc-008",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "寻常算术转换",
-        "无符号",
-        "隐式转换"
-      ],
-      "question": "当 `int` 和 `unsigned int` 出现在同一表达式中，int 操作数会被转成什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "long int 类型"
-        },
-        {
-          "key": "B",
-          "text": "保持 int 类型不变"
-        },
-        {
-          "key": "C",
-          "text": "char 类型"
-        },
-        {
-          "key": "D",
-          "text": "unsigned int"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**怎么做到**：寻常算术转换的原则是“向能容纳两者、且不损失精度的公共类型靠拢”。同宽的 int 与 unsigned int，公共类型是 unsigned int，于是 int 被转换。\n\n**STM32 对应**：寄存器地址、长度多为无符号，和有符号变量混算时会整体无符号化，这是嵌入式 bug 高发区。\n\n**易错点**：转换发生在求值时，不改变内存里原变量的类型，只影响该表达式的解读。"
-    },
-    {
-      "id": "nc-009",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "回绕",
-        "无符号",
-        "复合赋值"
-      ],
-      "question": "下面代码执行后 a 的值是？\n```c\nuint8_t a = 250;\na += 10;\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "260"
-        },
-        {
-          "key": "B",
-          "text": "4"
-        },
-        {
-          "key": "C",
-          "text": "255"
-        },
-        {
-          "key": "D",
-          "text": "10"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**怎么做到**：复合赋值 `a += 10` 等价于 `a = a + 10`，运算时提升为 int 得 260，再截断回 uint8_t，260 mod 256 = 4。\n\n**STM32 对应**：环形缓冲索引、计数器用 uint8_t 累加时会自然回绕，正好可利用这一特性做 0~255 的循环下标。\n\n**易错点**：复合赋值同样包含一次隐式截断，不是“算完保留 260”。"
-    },
-    {
-      "id": "nc-010",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "强制转换",
-        "类型",
-        "左值"
-      ],
-      "question": "对一个变量做显式强制转换，实际作用是什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "改变原变量占用的内存大小"
-        },
-        {
-          "key": "B",
-          "text": "永久改变原变量的声明类型"
-        },
-        {
-          "key": "C",
-          "text": "改变表达式值的解读，不改原变量"
-        },
-        {
-          "key": "D",
-          "text": "完全没有任何实际作用的"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要**：有时要让编译器按你想要的类型解释一个值（如整数除法转浮点、void* 还原具体类型）。\n\n**怎么做到**：强制转换是作用于**表达式**的一元运算符，生成一个指定类型的临时值，原变量的类型和存储不变。\n\n**STM32 对应**：`(uint32_t)ptr` 把指针转成整数地址、`(volatile uint32_t *)0x40020000` 把数值地址转成可解引用的寄存器指针，是访问内存映射寄存器的常见写法。\n\n**易错点**：强转不会做范围检查，把宽指针转窄、把无意义整数转指针都可能引发 HardFault。"
-    },
-    {
-      "id": "nc-011",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "运算符优先级",
-        "算术"
-      ],
-      "question": "下面 x 的值是？\n```c\nint x = 2 + 3 * 4;\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "14"
-        },
-        {
-          "key": "B",
-          "text": "9"
-        },
-        {
-          "key": "C",
-          "text": "20"
-        },
-        {
-          "key": "D",
-          "text": "24"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**怎么做到**：`*` 优先级高于 `+`，先算 3*4=12，再算 2+12=14。\n\n**为什么需要优先级**：若没有固定优先级，同一个表达式能解析出多种结果，语言就无法确定含义；优先级本质是给运算符规定默认“分组规则”。\n\n**易错点**：不确定时加括号最稳妥，括号不影响性能（编译期就确定了分组）。"
-    },
-    {
-      "id": "nc-012",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "运算符优先级",
-        "位运算",
-        "比较"
-      ],
-      "question": "下面的判断实际按哪种分组执行？\n```c\nif (a & b == c) {\n    /* ... */\n}\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "a & (b == c)"
-        },
-        {
-          "key": "B",
-          "text": "(a & b) == c"
-        },
-        {
-          "key": "C",
-          "text": "(a & b) & c"
-        },
-        {
-          "key": "D",
-          "text": "a & b & c"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么是坑**：直觉上想表达“a 与 b 按位与后再和 c 比较”，但优先级不这么排。\n\n**怎么做到**：相等运算符 `==` 的优先级**高于**按位与 `&`，所以先算 `b == c`（得到 0 或 1），再和 a 做按位与，等价于 `a & (b == c)`。\n\n**STM32 对应**：寄存器判断 `if (SR & FLAG == SET)` 是经典错误，必须写 `if ((SR & FLAG) == SET)`。\n\n**易错点**：位运算符 `& ^ |` 整体优先级都低于比较运算符，混用一律加括号。"
-    },
-    {
-      "id": "nc-013",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "运算符优先级",
-        "逻辑运算"
-      ],
-      "question": "下面表达式的正确分组是？\n```c\nint r = a || b && c;\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "(a && b) || c"
-        },
-        {
-          "key": "B",
-          "text": "a || (b && c)"
-        },
-        {
-          "key": "C",
-          "text": "(a || b) && c"
-        },
-        {
-          "key": "D",
-          "text": "a && b || c"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**怎么做到**：`&&` 优先级高于 `||`，先算 `b && c`，再与 a 做或，等价于 `a || (b && c)`。\n\n**类比**：像“先乘除后加减”，逻辑家族里是“先 && 后 ||”。\n\n**易错点**：复杂条件建议显式加括号，既防错又提升可读性。"
-    },
-    {
-      "id": "nc-014",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "结合性",
-        "赋值"
-      ],
-      "question": "执行后三个变量的状态是？\n```c\nint a, b, c;\na = b = c = 5;\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "只有变量 c 被赋值为 5"
-        },
-        {
-          "key": "B",
-          "text": "三个变量都被赋值为 5"
-        },
-        {
-          "key": "C",
-          "text": "编译报错，不能连续赋值"
-        },
-        {
-          "key": "D",
-          "text": "只有变量 a 被赋值为 5"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**怎么做到**：赋值运算符是**右结合**，从右往左分组：`a = (b = (c = 5))`。赋值表达式本身有值（即赋进去的值），于是 5 依次传给 c、b、a。\n\n**为什么需要结合性**：优先级解决“不同运算符谁先”，结合性解决“同级运算符往哪边归组”。\n\n**易错点**：连续赋值要求各变量已声明，且类型间会发生隐式转换。"
-    },
-    {
-      "id": "nc-015",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "序列点",
-        "未定义行为",
-        "副作用"
-      ],
-      "question": "下面代码的行为是？\n```c\nint i = 1;\ni = i++;\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "结果确定，i 一定等于 0"
-        },
-        {
-          "key": "B",
-          "text": "结果确定，i 一定等于 2"
-        },
-        {
-          "key": "C",
-          "text": "结果确定，i 一定等于 1"
-        },
-        {
-          "key": "D",
-          "text": "属于未定义行为，结果无保证"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要序列点**：`i++` 既读 i 又有“写回 i”的副作用，而赋值 `i = ...` 也要写 i。两个副作用之间若没有**序列点**隔开，编译器无法确定先后。\n\n**怎么做到**：C 规定两个序列点之间，同一对象最多被修改一次，且只读不改；`i = i++` 违反该规则，是未定义行为（C11 起表述为序列规则，仍不可靠）。\n\n**STM32 对应**：在寄存器/变量操作里写出这类表达式，不同优化等级（-O0/-O2）结果可能不同，极难排查。\n\n**易错点**：不要在一个表达式里对同一变量既自增又赋值，拆成两条语句。"
-    },
-    {
-      "id": "nc-016",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "求值顺序",
-        "序列点",
-        "函数调用"
-      ],
-      "question": "下面调用的输出确定吗？\n```c\nprintf(\"%d %d\", i, i++);\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "不确定，参数求值顺序未指定"
-        },
-        {
-          "key": "B",
-          "text": "编译报错，不能这样传参"
-        },
-        {
-          "key": "C",
-          "text": "确定，参数一定从左向右求值"
-        },
-        {
-          "key": "D",
-          "text": "确定，参数一定从右向左求值"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**怎么做到**：函数参数的**求值顺序是未指定的**（unspecified），编译器可任意安排；其中又夹带 `i++` 副作用，结果依赖具体实现，甚至可能构成未定义行为。\n\n**澄清**：常说的“C 参数从右往左压栈”是调用约定（栈布局），不等于“表达式从右往左求值”，两回事。\n\n**STM32 对应**：不要在一次调用里对同一变量既读又自增，先算好存到临时变量再传。\n\n**易错点**：求值顺序和优先级也不同——优先级定分组，求值顺序定谁先算，后者多数情况下不保证。"
-    },
-    {
-      "id": "nc-017",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "短路求值",
-        "副作用",
-        "逻辑运算"
-      ],
-      "question": "执行后 b 的值是？\n```c\nint a = 0, b = 5;\nif (a != 0 && (b = 10)) {\n    /* ... */\n}\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "5"
-        },
-        {
-          "key": "B",
-          "text": "0"
-        },
-        {
-          "key": "C",
-          "text": "10"
-        },
-        {
-          "key": "D",
-          "text": "15"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**怎么做到**：`&&` 具备短路特性，左操作数 `a != 0` 为假时，右操作数**根本不求值**，所以 `(b = 10)` 没执行，b 保持 5。\n\n**为什么需要短路**：可安全写 `if (p != NULL && p->x > 0)`，先保证指针非空再解引用，避免空指针访问。\n\n**STM32 对应**：利用短路做“先判标志再读寄存器”的保护非常常见。\n\n**易错点**：别把带必要副作用的语句放在可能被短路的一侧。"
-    },
-    {
-      "id": "nc-018",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "三目运算符",
-        "条件表达式"
-      ],
-      "question": "y 的值是？\n```c\nint x = 3;\nint y = x > 0 ? 10 : 20;\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "0"
-        },
-        {
-          "key": "B",
-          "text": "10"
-        },
-        {
-          "key": "C",
-          "text": "3"
-        },
-        {
-          "key": "D",
-          "text": "20"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**怎么做到**：条件运算符 `条件 ? 值甲 : 值乙`，条件为真取值甲。x>0 为真，y=10。\n\n**STM32 对应**：常用于紧凑的二选一赋值，如 `val = (ch > 127) ? ch - 128 : ch;`，替代简单 if-else。\n\n**易错点**：三目是右结合，嵌套时注意分组；可读性差时改用 if-else。"
-    },
-    {
-      "id": "nc-019",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "运算符优先级",
-        "指针",
-        "自增"
-      ],
-      "question": "执行后 v 的值和 p 的指向是？\n```c\nint arr[3] = {1, 2, 3};\nint *p = arr;\nint v = *p++;\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "v=1，p 仍指向 arr[0]"
-        },
-        {
-          "key": "B",
-          "text": "v=1，p 指向 arr[1]"
-        },
-        {
-          "key": "C",
-          "text": "v=2，p 指向 arr[1]"
-        },
-        {
-          "key": "D",
-          "text": "v=2，p 指向 arr[2]"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**怎么做到**：后置 `++` 优先级高于解引用 `*`，但后置自增返回**自增前的旧值**。所以先取 *p（arr[0]=1）赋给 v，同时 p 前进到 arr[1]。\n\n**对比记忆**：`*p++` 取当前值再移动；`*++p` 先移动再取新值；`(*p)++` 把当前指向的数据加 1。\n\n**STM32 对应**：遍历接收缓冲、字符串时 `*p++ = data;` 是极高频写法。\n\n**易错点**：分清“优先级高”和“返回旧值”两件事，别误以为 v 会拿到 2。"
-    },
-    {
-      "id": "nc-020",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "运算符优先级",
-        "结合性",
-        "概念"
-      ],
-      "question": "关于优先级和结合性，下列说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "优先级定分组，结合性定同级归组方向"
-        },
-        {
-          "key": "B",
-          "text": "优先级决定各操作数的求值先后"
-        },
-        {
-          "key": "C",
-          "text": "结合性决定运算符的优先级高低"
-        },
-        {
-          "key": "D",
-          "text": "加括号也无法改变运算的分组"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**怎么做到**：优先级决定不同运算符之间如何归组（先乘除后加减）；结合性决定同级运算符往哪边归（赋值右结合）。两者都属于**语法分组**，不决定运行时操作数的求值顺序。\n\n**STM32 对应**：理解这一点才能读懂 `*p++`、`a & b == c` 这类紧凑表达式，写出编译器能正确理解的寄存器判断。\n\n**易错点**：分组确定 ≠ 求值顺序确定，后者除 `&& || ? : ,` 等外大多不保证。"
-    },
-    {
-      "id": "nc-021",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "环形缓冲",
-        "数据结构"
-      ],
-      "question": "嵌入式里的环形缓冲（ring buffer）通常由什么构成？",
-      "options": [
-        {
-          "key": "A",
-          "text": "动态分配的链表节点"
-        },
-        {
-          "key": "B",
-          "text": "一个二维数组结构"
-        },
-        {
-          "key": "C",
-          "text": "固定数组加头尾两个索引"
-        },
-        {
-          "key": "D",
-          "text": "一个单独的索引变量"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要环形缓冲**：中断里数据来得快、主循环处理得慢，且突发不规律，需要一个“先存起来、按顺序取”的缓冲；还要能反复使用、不频繁 malloc。\n\n**怎么做到**：用一块固定数组当存储，`head` 指向下一个写入位、`tail` 指向下一个读取位，索引走到末尾就绕回 0，逻辑上首尾相接成环。\n\n**类比**：像环形跑道，写入和读取沿同一方向跑，到终点自动回到起点。\n\n**STM32 对应**：串口接收、DMA 回卷、CAN 报文缓存都用它，ISR 里只放数据，主循环慢慢消化。\n\n**易错点**：它是定长的，不会自动扩容，满了要定策略。"
-    },
-    {
-      "id": "nc-022",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "环形缓冲",
-        "判满判空"
-      ],
-      "question": "容量为 N 的数组，采用“保留一个空位”来区分空和满时，实际最多能存多少个数据？",
-      "options": [
-        {
-          "key": "A",
-          "text": "N-1 个"
-        },
-        {
-          "key": "B",
-          "text": "N 个"
-        },
-        {
-          "key": "C",
-          "text": "N+1 个"
-        },
-        {
-          "key": "D",
-          "text": "2N 个"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么是问题**：如果 head==tail 既可能是空也可能是满，光看两个索引无法区分。\n\n**怎么做到**：约定“写入前若下一步会撞上 tail 就判满”，于是始终留一个空位，head==tail 只表示空，N 个单元最多存 N-1 个数据。也可另加一个计数变量来用满 N 格。\n\n**STM32 对应**：设计串口缓冲长度时要预留一格，标称 64 的数组这种方案只能放 63 字节。\n\n**易错点**：判满条件是 `(head+1)%N == tail`，不是 `head == tail`。"
-    },
-    {
-      "id": "nc-023",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "环形缓冲",
-        "索引回绕"
-      ],
-      "question": "语句 `head = (head + 1) % SIZE;` 的作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "把缓冲区的数据全部清零"
-        },
-        {
-          "key": "B",
-          "text": "对缓冲区进行扩容操作"
-        },
-        {
-          "key": "C",
-          "text": "索引到末尾后回到 0，形成循环"
-        },
-        {
-          "key": "D",
-          "text": "计算缓冲区的数据长度"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**怎么做到**：取模运算让 head 在 0~SIZE-1 之间循环，正常时 +1，到 SIZE-1 再 +1 取模得 0，自动绕回。\n\n**STM32 对应**：这是写入/读取后推进索引的标准动作，保证下标永不越界。\n\n**易错点**：取模有除法开销，对性能敏感见下一题的位与写法。"
-    },
-    {
-      "id": "nc-024",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "环形缓冲",
-        "位运算",
-        "取模优化"
-      ],
-      "question": "当 SIZE 是 2 的整数次幂时，`(head + 1) % SIZE` 最高效的等价写法是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "(head + 1) & (SIZE - 1)"
-        },
-        {
-          "key": "B",
-          "text": "head + 1 & (SIZE)"
-        },
-        {
-          "key": "C",
-          "text": "(head + 1) & (SIZE)"
-        },
-        {
-          "key": "D",
-          "text": "(head + 1) | (SIZE - 1)"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么能优化**：对 2^N 取模，等价于保留低 N 位；而 SIZE-1 正好是低 N 位全 1 的掩码（如 SIZE=8，SIZE-1=0b0111）。\n\n**怎么做到**：`(head+1) & (SIZE-1)` 用一条按位与替代除法取模，无除法、单周期，MCU 上快得多。\n\n**STM32 对应**：缓冲长度取 16/32/64/128 等 2 的幂，正是为了用这个技巧。\n\n**易错点**：只有 SIZE 为 2 的幂才成立；`& SIZE` 是错的（掩码位不对）。"
-    },
-    {
-      "id": "nc-025",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "环形缓冲",
-        "长度计算"
-      ],
-      "question": "计算已存数据量用 `(head - tail + SIZE) % SIZE`，为什么要先加 SIZE？",
-      "options": [
-        {
-          "key": "A",
-          "text": "让计算结果变得更大一些的"
-        },
-        {
-          "key": "B",
-          "text": "对缓冲区进行清零的操作的"
-        },
-        {
-          "key": "C",
-          "text": "防 head 小于 tail 为负"
-        },
-        {
-          "key": "D",
-          "text": "提高取模运算的运行速度的"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**怎么做到**：head 可能已经绕回 0、而 tail 还在高位，直接 head-tail 得负数；加上 SIZE 保证为正，再取模得到正确的间隔。\n\n**STM32 对应**：主循环判断“还有多少字节待处理”时用此式，避免无符号下负数变成大正数。\n\n**易错点**：无符号类型下负数会回绕成巨大值，加 SIZE 是标准纠偏。"
-    },
-    {
-      "id": "nc-026",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "环形缓冲",
-        "无锁",
-        "并发"
-      ],
-      "question": "若 head 只由生产者（如 ISR）修改、tail 只由消费者（主循环）修改，单生产单消费的环形缓冲可以怎样？",
-      "options": [
-        {
-          "key": "A",
-          "text": "必须加锁，否则一定出错"
-        },
-        {
-          "key": "B",
-          "text": "无需加锁即可安全并发"
-        },
-        {
-          "key": "C",
-          "text": "不能在中断场景中使用"
-        },
-        {
-          "key": "D",
-          "text": "只能在单线程里使用"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么能无锁**：两个索引各自由唯一一方修改，没有“同一变量被多方同时写”的竞争；另一方只读取，配合 volatile 保证可见性即可。\n\n**怎么做到**：生产者只动 head、消费者只动 tail，数据单元在索引发布前写好，天然形成同步，这叫 SPSC（单生产者单消费者）无锁队列。\n\n**STM32 对应**：ISR 写、主循环读的串口缓冲正是 SPSC，无需关中断，实时性好。\n\n**易错点**：前提是严格单读单写；多个生产者/消费者仍需保护。"
-    },
-    {
-      "id": "nc-027",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "环形缓冲",
-        "满策略"
-      ],
-      "question": "缓冲区已满又有新数据到来时，合理的处理方式是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "直接让整个系统进行复位的"
-        },
-        {
-          "key": "B",
-          "text": "丢弃新数据或覆盖旧数据，按设计取舍"
-        },
-        {
-          "key": "C",
-          "text": "缓冲区会自动扩容来容纳的"
-        },
-        {
-          "key": "D",
-          "text": "无限期地死等空位出现的"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么要定策略**：定长缓冲必然会满，满了之后的行为必须明确，否则数据要么丢失无感知，要么卡死。\n\n**怎么做到**：常见两种——丢弃最新数据（保旧，适合不能打断的流）或覆盖最旧数据（保新，适合实时采样只关心最新值），并可计一个溢出计数便于排查。\n\n**STM32 对应**：传感器实时采样常用覆盖模式，命令帧接收则倾向丢新并报错。\n\n**易错点**：裸机里没有“自动扩容”，malloc 在 ISR 中也不安全。"
-    },
-    {
-      "id": "nc-028",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "环形缓冲",
-        "写入顺序"
-      ],
-      "question": "写入时先 `buf[head] = data;` 再推进 head，为什么顺序不能反？",
-      "options": [
-        {
-          "key": "A",
-          "text": "顺序是无所谓，结果都一样的"
-        },
-        {
-          "key": "B",
-          "text": "head 推进后可能被读到，先备数据"
-        },
-        {
-          "key": "C",
-          "text": "应该先推进 head 再写数据的"
-        },
-        {
-          "key": "D",
-          "text": "这两步必须要同时完成才行的"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**怎么做到**：head 是“数据已就绪”的发布信号。先把数据写进格子，再推进 head，消费者看到 head 变化时数据必然已写好；若先推进 head，消费者可能抢先读到未初始化的旧值。\n\n**STM32 对应**：这是无锁队列里“先写负载、后发信号”的内存序思想，和 DMA 先搬数据再置完成标志同理。\n\n**易错点**：依赖此顺序时索引要加 volatile，避免编译器重排或缓存。"
-    },
-    {
-      "id": "nc-029",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "环形缓冲",
-        "volatile",
-        "共享"
-      ],
-      "question": "head、tail 在中断和主循环之间共享，索引变量应如何声明？",
-      "options": [
-        {
-          "key": "A",
-          "text": "不需要关键字来修饰的"
-        },
-        {
-          "key": "B",
-          "text": "用 const 关键字"
-        },
-        {
-          "key": "C",
-          "text": "volatile 关键字"
-        },
-        {
-          "key": "D",
-          "text": "static const 修饰"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要**：一方在 ISR 里改索引，另一方在主循环轮询，编译器若把索引缓存到寄存器或优化掉重复读取，主循环就看不到更新。\n\n**怎么做到**：volatile 强制每次从内存真实加载、禁止激进重排，保证跨上下文可见性。\n\n**STM32 对应**：`static volatile uint16_t rx_head, rx_tail;` 是环形缓冲索引的标准写法。\n\n**易错点**：volatile 保证可见性不保证原子性；好在 32 位 MCU 上对齐的 uint32_t 读写本身是原子的。"
-    },
-    {
-      "id": "nc-030",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "环形缓冲",
-        "应用场景"
-      ],
-      "question": "环形缓冲最典型的应用场景是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "用于对数据进行排序和查找操作"
-        },
-        {
-          "key": "B",
-          "text": "用于中断收数据与主循环处理速率匹配"
-        },
-        {
-          "key": "C",
-          "text": "用于海量数据的长期持久化存储"
-        },
-        {
-          "key": "D",
-          "text": "用于高精度的浮点数值计算的"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么是它**：它解决“生产和消费速度不一致、突发到达”的问题，用定长内存平滑两边节奏，且中断安全、可预测。\n\n**STM32 对应**：UART/SPI/CAN 接收、音频采样、日志输出等几乎所有跨上下文数据流都以环形缓冲做中间层。\n\n**易错点**：它不负责持久化和排序，定位是临时的、有序的速率匹配器。"
-    },
-    {
-      "id": "nc-031",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "状态机",
-        "编程思想"
-      ],
-      "question": "状态机（state machine）主要用来解决什么问题？",
-      "options": [
-        {
-          "key": "A",
-          "text": "加速系统的浮点运算速度"
-        },
-        {
-          "key": "B",
-          "text": "实现网络层的通信"
-        },
-        {
-          "key": "C",
-          "text": "存储大量的采样数据"
-        },
-        {
-          "key": "D",
-          "text": "处理随状态变化的复杂事件逻辑"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要状态机**：很多嵌入式流程（协议交互、按键、电机启停）是“在不同阶段，同一个输入要做不同反应”，用普通顺序流程写不清。\n\n**怎么做到**：把系统抽象成有限个**状态**，在某状态下收到**事件**就执行动作并**转移**到新状态，逻辑被显式建模，每条路径都可枚举。\n\n**类比**：像电梯——同样是“按楼层键”，停着和运行中反应不同，电梯内部就是一个状态机。\n\n**STM32 对应**：AT 指令解析、串口协议、充电管理、任务调度骨架都用状态机组织，比堆标志位清晰。\n\n**易错点**：状态机要覆盖“意外事件”的处理，否则异常输入会让状态卡死。"
-    },
-    {
-      "id": "nc-032",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "状态机",
-        "三要素"
-      ],
-      "question": "下列哪一项**不属于**有限状态机的基本要素？",
-      "options": [
-        {
-          "key": "A",
-          "text": "到来的输入事件"
-        },
-        {
-          "key": "B",
-          "text": "当前所处的状态"
-        },
-        {
-          "key": "C",
-          "text": "状态之间的转移"
-        },
-        {
-          "key": "D",
-          "text": "浮点运算的精度"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**怎么做到**：状态机三要素是**当前状态、输入事件、状态转移（含动作）**。它描述的是控制流逻辑，与浮点精度无关。\n\n**STM32 对应**：写状态机先列出全部状态和“状态×事件”的转移表，再填代码，避免漏掉组合。\n\n**易错点**：动作（做什么）和转移（去哪）要分开考虑，别混为一谈。"
-    },
-    {
-      "id": "nc-033",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "状态机",
-        "switch",
-        "实现"
-      ],
-      "question": "用 switch-case 按状态分支实现状态机，其特点是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "完全不支持状态转移"
-        },
-        {
-          "key": "B",
-          "text": "状态一多就无法继续编写"
-        },
-        {
-          "key": "C",
-          "text": "必须搭配 goto 才能运行"
-        },
-        {
-          "key": "D",
-          "text": "状态较少时直观且容易上手"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**怎么做到**：每个 case 对应一个状态，内部根据事件改 state 变量，结构直观、调试方便。\n\n**局限**：状态和事件多了，单个 switch 会很长、逻辑分散，新增状态要改主干。\n\n**STM32 对应**：初学和中小规模协议首选 switch 状态机，简单可靠。\n\n**易错点**：记得每个 case 处理完要 break，避免穿透到下个状态。"
-    },
-    {
-      "id": "nc-034",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "状态机",
-        "函数指针",
-        "转移表"
-      ],
-      "question": "用函数指针组成的转移表替代长 switch，主要好处是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "增删状态只改表，符合开闭原则"
-        },
-        {
-          "key": "B",
-          "text": "占用更多 RAM 且无法优化"
-        },
-        {
-          "key": "C",
-          "text": "运行速度一定更慢"
-        },
-        {
-          "key": "D",
-          "text": "处理函数无法传递参数"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么需要转移表**：状态很多时，switch 主干反复修改易错；表驱动把“状态→处理函数”的映射变成数据。\n\n**怎么做到**：定义函数指针数组，下标即状态，`table[state](evt)` 直接分派；新增状态加一个函数、表里加一项，不动分派逻辑（开闭原则）。\n\n**STM32 对应**：命令分发、协议帧处理常用表驱动，配合 const 放 Flash。\n\n**易错点**：表项顺序必须和状态枚举严格对应，错位会调错函数。"
-    },
-    {
-      "id": "nc-035",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "状态机",
-        "标志位",
-        "对比"
-      ],
-      "question": "复杂流程为什么不建议用一堆标志位（flag）拼装，而倾向状态机？",
-      "options": [
-        {
-          "key": "A",
-          "text": "用状态机能够更节省内存的"
-        },
-        {
-          "key": "B",
-          "text": "标志位在 C 中是不能使用的"
-        },
-        {
-          "key": "C",
-          "text": "这两者之间没有任何区别的"
-        },
-        {
-          "key": "D",
-          "text": "标志位组合爆炸，状态机路径清晰"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么标志位会失控**：n 个标志位有 2^n 种组合，很多组合非法或互相矛盾，难以判断当前到底处于哪个阶段。\n\n**怎么做到**：状态机用单一 state 变量保证“同一时刻只在一个合法状态”，非法组合在结构上就不存在。\n\n**STM32 对应**：当发现 if 里要同时判断三四个 flag 时，就该重构为状态机。\n\n**易错点**：状态机内仍可保留少量标志，但主控制流应由状态主导。"
-    },
-    {
-      "id": "nc-036",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "typedef",
-        "函数指针",
-        "回调"
-      ],
-      "question": "`typedef void (*handler_t)(int event);` 这行的作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "在堆上分配一块内存空间"
-        },
-        {
-          "key": "B",
-          "text": "定义一个具体的函数变量"
-        },
-        {
-          "key": "C",
-          "text": "声明一个中断向量表的"
-        },
-        {
-          "key": "D",
-          "text": "给函数指针起别名，简化声明"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要**：函数指针原始声明 `void (*p)(int)` 语法绕，多处使用易写错。\n\n**怎么做到**：typedef 把这一整类函数指针命名为 `handler_t`，之后直接 `handler_t cb;` 即可，可读性大幅提升。\n\n**STM32 对应**：HAL 回调、驱动注册几乎都用 typedef 定义函数指针类型，是分层解耦的基础。\n\n**易错点**：typedef 只创建类型别名，不产生任何变量或代码。"
-    },
-    {
-      "id": "nc-037",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "const",
-        "转移表",
-        "Flash"
-      ],
-      "question": "转移表常声明为 `static const handler_t table[]`，加 const 的主要目的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "满足 C 语法的强制要求"
-        },
-        {
-          "key": "B",
-          "text": "使指针不能被解引用的"
-        },
-        {
-          "key": "C",
-          "text": "放 Flash，省 RAM 防改"
-        },
-        {
-          "key": "D",
-          "text": "让函数的调用运行更快一些"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要**：函数指针表内容固定、运行期不变，而 MCU 的 RAM 通常比 Flash 紧张。\n\n**怎么做到**：const 让编译器把表放进只读段（.rodata，落在 Flash），不占 RAM，且意外写入会被编译器拦截。\n\n**STM32 对应**：所有固定的查找表、字符串、分派表都应 const 化，把宝贵 SRAM 留给运行数据。\n\n**易错点**：const 表指向的函数本身当然仍在 Flash，调用机制不变。"
-    },
-    {
-      "id": "nc-038",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "状态机",
-        "应用场景",
-        "按键"
-      ],
-      "question": "按键消抖、协议解析这类任务为什么特别适合用状态机？",
-      "options": [
-        {
-          "key": "A",
-          "text": "中断无法处理按键输入的"
-        },
-        {
-          "key": "B",
-          "text": "状态机本身能自动消除抖动"
-        },
-        {
-          "key": "C",
-          "text": "事件分步到达，状态机天然契合"
-        },
-        {
-          "key": "D",
-          "text": "状态机执行速度更快些"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么契合**：这些流程的信号不是一次到位，而是“按下→等待→确认”“收到帧头→长度→数据→校验”分步到达，每步都依赖前一步。\n\n**怎么做到**：用状态记录“走到哪一步”，每来一个事件推进一步，超时还能回退，逻辑清晰且容错。\n\n**STM32 对应**：定时器周期扫描按键状态机、串口字节流驱动协议状态机是两大经典用法。\n\n**易错点**：消抖靠的是“延时再确认”，状态机只是组织方式，本身不产生延时。"
-    },
-    {
-      "id": "nc-039",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "回调",
-        "空指针",
-        "防御"
-      ],
-      "question": "调用回调前先判断 `if (cb != NULL)`，主要是为了？",
-      "options": [
-        {
-          "key": "A",
-          "text": "用来满足 C 语法规定"
-        },
-        {
-          "key": "B",
-          "text": "防空指针进 HardFault"
-        },
-        {
-          "key": "C",
-          "text": "用来节省栈空间占用"
-        },
-        {
-          "key": "D",
-          "text": "用来提高函数执行速度"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么需要**：回调可能未被注册（保持 NULL），直接 `cb()` 等于跳到地址 0 执行，触发异常或 HardFault。\n\n**怎么做到**：调用前判空，未注册时走默认分支或忽略，保证健壮。\n\n**STM32 对应**：驱动里可选回调（如某些事件没挂处理函数）都要这样防御。\n\n**易错点**：判空只防 NULL，不防野指针；指针来源仍要可靠。"
-    },
-    {
-      "id": "nc-040",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "层次状态机",
-        "复用",
-        "进阶"
-      ],
-      "question": "层次状态机（HSM）相比扁平状态机，主要解决什么问题？",
-      "options": [
-        {
-          "key": "A",
-          "text": "网络传输的延迟问题"
-        },
-        {
-          "key": "B",
-          "text": "浮点精度不足的问题"
-        },
-        {
-          "key": "C",
-          "text": "内存容量不足的问题"
-        },
-        {
-          "key": "D",
-          "text": "状态多且有公共行为时的复用"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要层次**：扁平状态机里多个状态若有相同动作（如都要响应“停止”），得重复写。\n\n**怎么做到**：HSM 引入状态的父子嵌套，子状态没处理的事件向上交给父状态，公共行为只写一次，类似面向对象的继承。\n\n**STM32 对应**：复杂设备（多功能仪表、复杂协议栈）用 HSM 减少重复，简单场景扁平状态机即可。\n\n**易错点**：事件沿层级向上传递的顺序要明确，否则行为难预测。"
-    },
-    {
-      "id": "nc-041",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "内存池",
-        "malloc",
-        "确定性"
-      ],
-      "question": "长期上电的嵌入式设备，为什么常改用固定内存池而不是反复 malloc/free？",
-      "options": [
-        {
-          "key": "A",
-          "text": "避免碎片，且分配耗时可预测"
-        },
-        {
-          "key": "B",
-          "text": "裸机环境不能使用 malloc"
-        },
-        {
-          "key": "C",
-          "text": "内存池占用的总内存更少"
-        },
-        {
-          "key": "D",
-          "text": "内存池更慢但更安全"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么需要**：malloc 反复分配、释放不同大小的块，会把堆切成许多零散空洞（碎片），且分配耗时不固定，实时系统无法接受。\n\n**怎么做到**：内存池预先分配好若干**等长块**，分配只是取一个空闲块、释放只是归还，时间恒定（O(1)），也不会产生碎片。\n\n**STM32 对应**：通信报文缓冲、事件节点等大小固定的对象，用内存池最稳妥。\n\n**易错点**：内存池的块大小要按最大对象设计，可能有少量浪费，换来的是确定性。"
-    },
-    {
-      "id": "nc-042",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "内存池",
-        "空闲链表",
-        "实现"
-      ],
-      "question": "固定块内存池通常如何跟踪哪些块空闲？",
-      "options": [
-        {
-          "key": "A",
-          "text": "依赖操作系统来管理"
-        },
-        {
-          "key": "B",
-          "text": "把空闲块用链表串起来"
-        },
-        {
-          "key": "C",
-          "text": "用一个排序数组记录"
-        },
-        {
-          "key": "D",
-          "text": "每次都重新扫描内存"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**怎么做到**：初始化时把所有空闲块的首地址（或块内预留指针）串成空闲链表；分配从表头摘一个，释放再挂回表头，无需额外大数组。\n\n**STM32 对应**：不依赖 OS 也能实现，是裸机驱动里常见的轻量方案。\n\n**易错点**：块要足够大，能放下链表指针，否则会越界。"
-    },
-    {
-      "id": "nc-043",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "临界区",
-        "共享资源"
-      ],
-      "question": "所谓“临界区”（critical section）指的是什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "中断向量表的入口地址"
-        },
-        {
-          "key": "B",
-          "text": "访问共享资源、不可打断的代码"
-        },
-        {
-          "key": "C",
-          "text": "内存中的一块特殊区域"
-        },
-        {
-          "key": "D",
-          "text": "堆栈里的一段存储空间"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么需要**：主循环和中断若同时访问同一变量/外设，中间被打断会读到半更新状态，数据就错了。\n\n**怎么做到**：把操作共享资源的那几行保护成临界区，执行期间禁止并发访问，出来后再放开。\n\n**STM32 对应**：更新多字节共享变量、操作共享外设寄存器时需要保护。\n\n**易错点**：临界区只包含必要操作，越短越好。"
-    },
-    {
-      "id": "nc-044",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "临界区",
-        "关中断",
-        "裸机"
-      ],
-      "question": "裸机（无 OS）环境下，进入临界区最常用的手段是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "插入延时等待"
-        },
-        {
-          "key": "B",
-          "text": "关闭中断，操作完再恢复"
-        },
-        {
-          "key": "C",
-          "text": "创建一个互斥锁"
-        },
-        {
-          "key": "D",
-          "text": "调用 mutex 上锁"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**怎么做到**：裸机没有调度器和锁，唯一能阻止并发的就是屏蔽中断，进入前保存并关中断，离开后恢复原状态（用 CMSIS 的 `__disable_irq()`/`__enable_irq()` 或 PRIMASK）。\n\n**STM32 对应**：CMSIS 提供 `__get_PRIMASK()`/`__disable_irq()` 成对使用，避免无脑开中断破坏嵌套状态。\n\n**易错点**：要“恢复”而非简单开中断，否则在已关中断的嵌套里会误开。"
-    },
-    {
-      "id": "nc-045",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "临界区",
-        "中断延迟",
-        "实时性"
-      ],
-      "question": "临界区为什么要尽量短？关中断时间过长会带来什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "直接损坏内存数据"
-        },
-        {
-          "key": "B",
-          "text": "降低 CPU 主频"
-        },
-        {
-          "key": "C",
-          "text": "增加系统功耗"
-        },
-        {
-          "key": "D",
-          "text": "增加中断延迟，影响实时性"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要关注**：关中断期间所有中断都得排队等，高优先级紧急事件（如电机保护、通信字节）响应被推迟。\n\n**怎么做到**：只把真正访问共享资源的指令放进去，耗时计算移到临界区外。\n\n**STM32 对应**：中断延迟是实时系统的硬指标，关中断窗口要可预估、尽量小。\n\n**易错点**：临界区内不要调用函数、循环或等待，避免窗口失控。"
-    },
-    {
-      "id": "nc-046",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "原子操作",
-        "概念"
-      ],
-      "question": "“原子操作”中的“原子”强调的是什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "操作只能读不能写"
-        },
-        {
-          "key": "B",
-          "text": "不可分割，要么全做要么不做"
-        },
-        {
-          "key": "C",
-          "text": "用原子这个关键字实现"
-        },
-        {
-          "key": "D",
-          "text": "它一定是最快的操作"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么需要**：共享变量的修改若能在中间被打断，其他上下文会看到中间态；原子操作保证不存在这种中间态。\n\n**怎么做到**：要么靠单条不可分割的硬件指令，要么靠关中断把多步包成一个整体。\n\n**STM32 对应**：Cortex-M 提供 LDREX/STREX 等指令支持原子更新，简单标志用关中断即可。\n\n**易错点**：原子性只针对“操作不可分割”，不自动保证可见性和顺序。"
-    },
-    {
-      "id": "nc-047",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "原子操作",
-        "总线",
-        "对齐"
-      ],
-      "question": "在 STM32 上，对齐的 `uint32_t` 单条读取或写入为什么天然是原子的？",
-      "options": [
-        {
-          "key": "A",
-          "text": "因为声明了 volatile"
-        },
-        {
-          "key": "B",
-          "text": "硬件自动加了一把互斥锁"
-        },
-        {
-          "key": "C",
-          "text": "单条指令一次完成，中间无打断"
-        },
-        {
-          "key": "D",
-          "text": "编译器默认就关闭了中断"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**怎么做到**：对齐的 32 位访问对应一条总线传输，AHB/APB 一次搬完 4 字节，中断只能在指令边界发生，插不进一次传输内部。\n\n**前提**：必须**自然对齐**；非对齐访问可能拆成多次传输，就不再保证原子。\n\n**STM32 对应**：共享的对齐 32 位标志可直接读写，无需额外保护。\n\n**易错点**：这只对单次读写成立，`a = a + 1` 这种读改写仍非原子。"
-    },
-    {
-      "id": "nc-048",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "读改写",
-        "原子操作",
-        "寄存器"
-      ],
-      "question": "对寄存器做 `REG |= MASK;` 为什么不是原子操作？",
-      "options": [
-        {
-          "key": "A",
-          "text": "因为按位或运算速度太慢"
-        },
-        {
-          "key": "B",
-          "text": "因为使用了指针来访问"
-        },
-        {
-          "key": "C",
-          "text": "缺少 volatile 修饰"
-        },
-        {
-          "key": "D",
-          "text": "读改写三步，中间可被打断"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**怎么做到**：`|=` 实际是三条动作——先读出 REG，在 ALU 里改，再写回；若中断在这之间也改同一寄存器，中断的修改会被主流程写回时覆盖。\n\n**STM32 对应**：主循环和 ISR 操作同一寄存器不同位时要警惕，必要时关中断包住读改写。\n\n**易错点**：位带操作、单条位指令正是为把这种读改写压缩成原子而设计。"
-    },
-    {
-      "id": "nc-049",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "volatile",
-        "原子操作",
-        "对比"
-      ],
-      "question": "volatile 和原子性之间的关系，正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "原子性靠 volatile 保证"
-        },
-        {
-          "key": "B",
-          "text": "两者完全等价，可以互相替换"
-        },
-        {
-          "key": "C",
-          "text": "volatile 保可见性，不保证原子"
-        },
-        {
-          "key": "D",
-          "text": "volatile 比原子更强大"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**怎么做到**：volatile 只阻止编译器优化、保证每次真实访问内存（可见性），它不限制访问能否被拆分或打断；原子性要靠硬件指令或关中断。\n\n**STM32 对应**：共享计数器常需 `volatile`（可见）+ 关中断更新（原子），两者各司其职。\n\n**易错点**：以为加了 volatile 就线程安全，是常见误区。"
-    },
-    {
-      "id": "nc-050",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "内存碎片",
-        "malloc",
-        "危害"
-      ],
-      "question": "内存“碎片”最直接的危害是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "会出现内存泄漏"
-        },
-        {
-          "key": "B",
-          "text": "CPU 运行速度变慢"
-        },
-        {
-          "key": "C",
-          "text": "已有的数据会被损坏"
-        },
-        {
-          "key": "D",
-          "text": "空闲够却无连续块，分配失败"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么会碎片**：频繁分配释放后，空闲内存被分割成不连续的小块，单块都不大；即使空闲总和足够，也拼不出一块连续大空间。\n\n**STM32 对应**：这正是嵌入式避免随意 malloc、改用内存池的核心原因。\n\n**易错点**：碎片和泄漏不同——泄漏是内存丢了找不回，碎片是内存在但用不上。"
-    },
-    {
-      "id": "nc-091",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "数组传参",
-        "退化",
-        "指针"
-      ],
-      "question": "数组作为函数参数传进去后，函数内 `sizeof(形参)` 得到什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "指针大小，数组已退化为指针"
-        },
-        {
-          "key": "B",
-          "text": "首元素的字节大小"
-        },
-        {
-          "key": "C",
-          "text": "数组的元素个数"
-        },
-        {
-          "key": "D",
-          "text": "整个数组的字节大小"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么**：数组不能整体按值传参，C 规定数组名在大多数表达式（尤其函数参数）里自动退化为指向首元素的指针，所以形参其实是个指针。\n\n**怎么做到**：函数收到的只是地址，`sizeof` 量的是指针本身（32 位上 4 字节），拿不到原数组长度，因此常要额外传一个长度参数。\n\n**类比**：像只把货架位置告诉对方，而不是把整排货架搬过去；对方自然不知道这排有多长，得你另说。\n\n**STM32 对应**：驱动初始化常写 `init(uint8_t *buf, size_t len)`，不能在函数里靠 sizeof 求缓冲长度，否则长度算错。\n\n**易错点**：在定义数组的同一作用域里 sizeof 数组是总大小，一旦传进函数就只剩指针大小，两处结果不同。"
-    },
-    {
-      "id": "nc-092",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "数组指针",
-        "指针数组",
-        "声明"
-      ],
-      "question": "`int (*p)[4];` 这个声明的含义是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "指向含四个整数的数组"
-        },
-        {
-          "key": "B",
-          "text": "存放四个指针的数组"
-        },
-        {
-          "key": "C",
-          "text": "指向整数的四个指针"
-        },
-        {
-          "key": "D",
-          "text": "四个整数组成的数组"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么容易混**：括号改变了 `*` 和 `[]` 的结合顺序。`(*p)` 先说明 p 是指针，`[4]` 说明它指向一个含 4 个 int 的数组，即数组指针。\n\n**对比**：`int *p[4]` 没有括号，`[]` 优先，p 是数组，里面装 4 个 int 指针，即指针数组。\n\n**类比**：数组指针是“指向一整排柜子的指示牌”，指针数组是“一块板上钉了四个指示牌”。\n\n**STM32 对应**：遍历二维数组、按行处理时，用数组指针 `int (*row)[4]` 接收，步进正好跨过一整行。\n\n**易错点**：记口诀“括号里有星是指针，无括号是数组”；两者 sizeof、步进方式完全不同。"
-    },
-    {
-      "id": "nc-093",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "二维数组",
-        "内存",
-        "数组"
-      ],
-      "question": "`int a[3][4];` 在内存里是如何排列的？",
-      "options": [
-        {
-          "key": "A",
-          "text": "连续存放，按行优先排列"
-        },
-        {
-          "key": "B",
-          "text": "分散存放，每行独立分配"
-        },
-        {
-          "key": "C",
-          "text": "连续存放，按列优先排列"
-        },
-        {
-          "key": "D",
-          "text": "不连续，靠指针来链接"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么**：静态二维数组本质是“数组的数组”，整块在编译期分配，12 个元素连续存放，C 采用行优先，先排满第 0 行 4 个，再排第 1 行。\n\n**怎么做到**：`a[i][j]` 等价于 `*(*(a+i)+j)`，地址 = 基址 + (i*4+j)*sizeof(int)，没有额外的指针数组。\n\n**类比**：像三排座位连成一片，按排依次坐满，而不是每排各自找地方。\n\n**STM32 对应**：DMA 把二维数组当一维连续块传输即可；矩阵采样、图像像素行优先存储都基于此布局。\n\n**易错点**：它和“指针数组模拟的二维”不同，后者各行可分散；静态二维是连续的，且是行优先不是列优先。"
-    },
-    {
-      "id": "nc-094",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "野指针",
-        "指针陷阱",
-        "未初始化"
-      ],
-      "question": "未初始化就定义 `int *p;`，这种指针叫什么、风险是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "空指针，指向零地址"
-        },
-        {
-          "key": "B",
-          "text": "野指针，指向随机地址"
-        },
-        {
-          "key": "C",
-          "text": "常量指针，不能修改"
-        },
-        {
-          "key": "D",
-          "text": "悬空指针，已被释放"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么危险**：局部指针变量不会自动清零，里面是栈上残留的随机地址，解引用等于随机读写一块内存，可能踩坏数据或直接 HardFault。\n\n**怎么做到**：定义指针时立即初始化为合法地址或 `NULL`，用之前判空，从根上消除野指针。\n\n**类比**：像拿到一张写着乱码地址的纸条，照着走会走到随机的地方，而不是没人的安全空地。\n\n**STM32 对应**：驱动里指针、结构体句柄必须先初始化再用；HardFault 很多时候就是野/非法指针解引用造成的。\n\n**易错点**：野指针不等于空指针（NULL 是确定的 0，解引用会立即 fault 易定位）；野指针是随机值，更隐蔽。"
-    },
-    {
-      "id": "nc-095",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "悬空指针",
-        "free",
-        "指针陷阱"
-      ],
-      "question": "`free(p)` 之后没有置空，这个 p 变成什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "常量指针，只读"
-        },
-        {
-          "key": "B",
-          "text": "空指针，会自动置零"
-        },
-        {
-          "key": "C",
-          "text": "悬空指针，指向回收内存"
-        },
-        {
-          "key": "D",
-          "text": "野指针，从未初始化"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么危险**：free 只把内存归还堆，并不会改 p 的值，p 仍指向那块已被回收、可能已被别人重新分配的内存，再用就是 use-after-free。\n\n**怎么做到**：free 后立刻 `p = NULL;`，之后误访问会落到空指针、易暴露，而不是悄悄破坏新数据。\n\n**类比**：像退租后钥匙还在你手里，房子可能已租给别人，再开门进去就会撞到新住户。\n\n**STM32 对应**：裸机内存池释放后同样要把句柄置空；长时间运行的设备，use-after-free 是最难查的偶发崩溃源。\n\n**易错点**：free 不会自动置空指针；它和从未初始化的野指针区别在于“曾经有效过”。"
-    },
-    {
-      "id": "nc-096",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "指针运算",
-        "指针",
-        "类型"
-      ],
-      "question": "`int *p;` 执行 `p + 1`，实际地址移动几个字节？",
-      "options": [
-        {
-          "key": "A",
-          "text": "地址不发生移动"
-        },
-        {
-          "key": "B",
-          "text": "移动一个 int 的宽度"
-        },
-        {
-          "key": "C",
-          "text": "固定移动两个字节"
-        },
-        {
-          "key": "D",
-          "text": "固定移动一个字节"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么**：指针加减是按“指向元素”为单位，而不是按字节，这样 `p+1` 才能指向下一个同类型元素。\n\n**怎么做到**：编译器把 `p+n` 实现为地址 `p + n*sizeof(*p)`，int 指针 +1 移动 4 字节，char 指针 +1 才移动 1 字节。\n\n**类比**：指针步进像按“每件货物的尺寸”前进，而不是固定走 1 厘米，才能正好落到下一件。\n\n**STM32 对应**：遍历寄存器数组、采样缓冲时用 `p++` 自动按元素宽度跨；强转成 `(uint8_t*)` 后步进才变成 1 字节。\n\n**易错点**：移动字节数取决于指针类型，不是固定 1；同地址用不同类型指针，`+1` 结果不同。"
-    },
-    {
-      "id": "nc-097",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "void指针",
-        "指针",
-        "类型"
-      ],
-      "question": "为什么 `void *p; *p;` 不能直接解引用？",
-      "options": [
-        {
-          "key": "A",
-          "text": "它只能写不能读"
-        },
-        {
-          "key": "B",
-          "text": "它恒为空指针"
-        },
-        {
-          "key": "C",
-          "text": "不知道指向类型和宽度"
-        },
-        {
-          "key": "D",
-          "text": "先 free 才能用"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么**：解引用要知道读几个字节、按什么类型解释，而 void 是“无类型”，编译器无法确定宽度，所以禁止解引用和指针运算。\n\n**怎么做到**：void* 只用来保存/传递地址，使用前先强转成具体类型，如 `((int*)p)[0]`，再解引用。\n\n**类比**：像一个没贴标签的箱子，搬运没问题，但要打开取东西，得先知道里面是什么、取多少。\n\n**STM32 对应**：malloc 返回 void* 要赋给具体指针；回调里传 `void *user_data`，用时再转回实例结构体，实现通用接口。\n\n**易错点**：void* 可以和任意指针互转、不代表空，也不需要 free；限制只是不能直接解引用/运算。"
-    },
-    {
-      "id": "nc-098",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "restrict",
-        "指针别名",
-        "优化"
-      ],
-      "question": "指针加 `restrict` 关键字，是向编译器承诺什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "指针的值不会改变"
-        },
-        {
-          "key": "B",
-          "text": "它指向只读的数据"
-        },
-        {
-          "key": "C",
-          "text": "它是访问该数据唯一途径"
-        },
-        {
-          "key": "D",
-          "text": "它自动按字对齐"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要**：若两块内存可能指向同一数据（别名），编译器不敢重排/合并访问，怕另一个指针看到中间结果；restrict 承诺无别名，放开优化。\n\n**怎么做到**：你保证在该指针生命周期内，所指对象只能通过它（及基于它的指针）访问，编译器据此做更激进的寄存器缓存和指令调度。\n\n**类比**：像声明“这份文件只有我这一个入口能改”，管理者才放心批量安排，不必反复核对别人有没有同时改。\n\n**STM32 对应**：memcpy、DMA 缓冲、高性能数据处理函数常用 restrict，向量化/循环优化效果明显；但承诺不成立会出难查 bug。\n\n**易错点**：它不保证指针不变、不表示只读或对齐，纯粹是“无别名”的契约，违反契约标准不报错但结果可能错。"
-    },
-    {
-      "id": "nc-099",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "字符串常量",
-        "内存",
-        "指针"
-      ],
-      "question": "`char *s = \"abc\"; s[0] = 'x';` 运行时会怎样？",
-      "options": [
-        {
-          "key": "A",
-          "text": "字符串会自动变长"
-        },
-        {
-          "key": "B",
-          "text": "正常改成 x，无问题"
-        },
-        {
-          "key": "C",
-          "text": "字面量只读，修改可能异常"
-        },
-        {
-          "key": "D",
-          "text": "编译失败，无法运行"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么**：字符串字面量通常放在只读存储区（Flash/只读段），多个引用还可能共享同一份，写入它属于未定义行为，常触发内存保护异常。\n\n**怎么做到**：要修改就用字符数组 `char s[] = \"abc\";`，数组在栈/ RAM 上复制一份可写内容，再改元素。\n\n**类比**：`char *` 指向的是玻璃展柜里的样本（看可以、别动），`char[]` 是给你的可写副本。\n\n**STM32 对应**：嵌入式里字面量就在 Flash，写 Flash 需专门解锁流程，直接当 RAM 写会进 HardFault；可改字符串务必声明成数组。\n\n**易错点**：这通常能编译通过（语法没错），崩在运行期，所以不是编译错误；指针指向的内容只读，指针本身可改指别处。"
-    },
-    {
-      "id": "nc-100",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "二级指针",
-        "指针",
-        "传参"
-      ],
-      "question": "想在函数内修改调用者的一个指针（让它指向别处），参数应声明为？",
-      "options": [
-        {
-          "key": "A",
-          "text": "直接传变量的值"
-        },
-        {
-          "key": "B",
-          "text": "一级指针，传指针本身"
-        },
-        {
-          "key": "C",
-          "text": "二级指针，传指针的地址"
-        },
-        {
-          "key": "D",
-          "text": "用 void 即可"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么**：函数参数是副本，传一级指针只能改它指向的内容，改不了调用者那个指针变量本身；要改指针，就得传“指针的地址”，即二级指针。\n\n**怎么做到**：形参 `int **pp`，调用 `f(&p)`，函数里 `*pp = new_ptr;` 就把外部 p 改指向新地址。\n\n**类比**：想让别人改你手里指示牌指向哪，光把牌子内容给他没用，得把“放牌子的位置”也给他。\n\n**STM32 对应**：内存分配函数封装 `int alloc(void **out)`、链表头插入修改头指针，都用二级指针回传。\n\n**易错点**：一级指针改的是指向对象，二级指针才能改指针本身；这是链表 `**head` 操作的核心，别用错层级。"
-    },
-    {
-      "id": "nc-051",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "内存对齐",
-        "对齐",
-        "性能"
-      ],
-      "question": "32 位 MCU 上，结构体成员为什么默认要做内存对齐，而不是一个紧挨着一个放？",
-      "options": [
-        {
-          "key": "A",
-          "text": "对齐后数据会自动进行加密"
-        },
-        {
-          "key": "B",
-          "text": "对齐后单次总线即可取完，访问更快"
-        },
-        {
-          "key": "C",
-          "text": "对齐后变量能表示更大的范围"
-        },
-        {
-          "key": "D",
-          "text": "对齐后变量占用的字节更少"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么需要**：32 位 CPU 的数据总线一次按 4 字节（一个字）从地址为 4 倍数的位置取数。若一个 4 字节变量横跨在两个字的边界上，CPU 要发起两次总线访问再拼起来，又慢又可能不被支持。\n\n**怎么做到**：编译器在成员之间插入若干填充字节（padding），让每个成员落在其自身大小整数倍的地址上，保证一次总线就能取完。\n\n**类比**：像书架每格正好放 4 本书，对齐就是让每本书从一格的开头摆，抽一本只开一次格；不对齐就是一本书卡在两格之间，得开两个格才能凑出一本。\n\n**STM32 对应**：Cortex-M0 完全不支持非对齐访问，遇到直接 HardFault；M3/M4 部分指令支持但仍有额外开销。DMA 搬运、外设寄存器映射也都要求自然对齐。\n\n**易错点**：填充是编译器加的、不存有效数据，所以 `sizeof` 结构体往往比各成员大小之和大；对齐通常让占用变多而非变少，换来的是访问速度与不报错。"
-    },
-    {
-      "id": "nc-052",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "内存对齐",
-        "padding",
-        "大小计算"
-      ],
-      "question": "32 位默认对齐下，这个结构体占多少字节？\n```c\nstruct S { char a; int b; char c; };\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "6"
-        },
-        {
-          "key": "B",
-          "text": "12"
-        },
-        {
-          "key": "C",
-          "text": "16"
-        },
-        {
-          "key": "D",
-          "text": "8"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么需要**：int 要 4 字节对齐，而 a 只占 1 字节，后面必须补 3 字节才能让 b 落在 4 的倍数地址；结构体整体还要按最大成员（4）对齐，所以末尾也要补。\n\n**怎么做到**：布局为 a@0，填充@1~3，b@4~7，c@8，尾部填充@9~11，共 12 字节。\n\n**类比**：三人排队上车，每个人（int）必须站在每排 4 座的开头，前面的人坐不满就空着，最后一排也补齐。\n\n**STM32 对应**：定义通信帧、配置结构体时若按 6 字节去算长度就会错位，DMA 按 `sizeof` 传输才正确。\n\n**易错点**：1+4+1=6 是成员净大小，不是结构体大小；把 c 挪到 b 前面、两个 char 放一起可省空间（变成 8 字节），合理排序成员能减少填充。"
-    },
-    {
-      "id": "nc-053",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "内存对齐",
-        "规则",
-        "对齐"
-      ],
-      "question": "结构体里每个成员的起始偏移，默认遵循什么规则？",
-      "options": [
-        {
-          "key": "A",
-          "text": "偏移为该成员自身大小的整数倍"
-        },
-        {
-          "key": "B",
-          "text": "偏移按成员声明顺序连续排列"
-        },
-        {
-          "key": "C",
-          "text": "偏移一律从四的倍数处开始"
-        },
-        {
-          "key": "D",
-          "text": "偏移由编译器随机进行分配"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么需要**：不同类型的访问宽度不同，char 可在任意地址，short 要 2 倍数，int 要 4 倍数，规则按各自的自然对齐宽度走。\n\n**怎么做到**：编译器对每个成员，取其当前位置向上圆整到“该成员自身大小”的整数倍，再放置。\n\n**类比**：不同宽度的车辆停进对应宽度的车位，小车（char）位要求低，大车（int）必须停在宽位起点。\n\n**STM32 对应**：写硬件寄存器映射结构体时，成员类型宽度要和手册一致，偏移才会自动对上寄存器地址。\n\n**易错点**：不是所有成员都一律 4 对齐——char 仍可 1 对齐；也不是连续排列，中间会有填充。"
-    },
-    {
-      "id": "nc-054",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "packed",
-        "内存对齐",
-        "非对齐"
-      ],
-      "question": "用 `__packed`（或 pragma pack(1)）取消结构体所有填充后，最主要的代价是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "各成员的取值范围会变小"
-        },
-        {
-          "key": "B",
-          "text": "编译器会直接拒绝编译"
-        },
-        {
-          "key": "C",
-          "text": "非对齐访问变慢，甚至报错"
-        },
-        {
-          "key": "D",
-          "text": "结构体占用的空间会变大"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要 packed**：解析网络报文、寄存器位域等需要内存布局与字节流严格一致时，不希望编译器插入填充。\n\n**代价**：成员可能落在非对齐地址，访问时要么拆成多次总线（变慢），要么在不支持非对齐的内核上直接 fault。\n\n**类比**：把家具不留缝地塞满车厢确实省空间，但卡在缝里的箱子每次取都要先挪开周围的，费时。\n\n**STM32 对应**：Cortex-M0 上访问 packed 结构里的 int 会触发 HardFault；常见做法是 packed 只用于存储，取出多字节成员时用 `memcpy` 到对齐变量再用。\n\n**易错点**：packed 让占用变小而不是变大，也不影响取值范围和编译，影响的是访问效率与安全性。"
-    },
-    {
-      "id": "nc-055",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "位域",
-        "可移植性",
-        "内存布局"
-      ],
-      "question": "关于 C 的位域（bit-field），下面说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "能保证跨大小端平台都一致"
-        },
-        {
-          "key": "B",
-          "text": "所有编译器里的布局完全一致"
-        },
-        {
-          "key": "C",
-          "text": "内存布局由实现定义，可移植性差"
-        },
-        {
-          "key": "D",
-          "text": "位域只能用在八位类型上"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要位域**：硬件寄存器常按位划分（使能位、标志位），位域想用名字直接访问若干位，省去手写掩码。\n\n**问题**：位域在一个存储单元内从哪头排、跨不跨单元、如何补齐，标准都交给实现决定，不同编译器、不同端序结果不同。\n\n**类比**：同样说“把这一格分成几小格”，靠左分还是靠右分没统一规定，换个施工队排法就变了。\n\n**STM32 对应**：操作寄存器更稳妥的工程做法是用移位掩码（`REG |= (1<<n)`）或位带，而不是依赖位域布局，确保跨编译器一致。\n\n**易错点**：位域底层类型可以是 unsigned int 等，不限于 8 位；它恰恰不能保证端序和布局一致。"
-    },
-    {
-      "id": "nc-056",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "offsetof",
-        "宏",
-        "内存对齐"
-      ],
-      "question": "`offsetof(struct S, b)` 这个标准宏返回的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "结构体整体的总字节大小"
-        },
-        {
-          "key": "B",
-          "text": "成员 b 的对齐边界字节数"
-        },
-        {
-          "key": "C",
-          "text": "成员 b 相对结构体开头的偏移"
-        },
-        {
-          "key": "D",
-          "text": "成员 b 自身占用的字节大小"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要**：成员前可能有填充，手算偏移容易错，offsetof 在编译期直接给出该成员距结构体首字节的字节数。\n\n**怎么做到**：编译器利用内部布局信息，把它实现为常量表达式，结果包含前面所有成员与填充。\n\n**类比**：相当于问“这栋楼里某间房离大门走多少米”，连走廊（填充）也算进去，而不是房间本身大小。\n\n**STM32 对应**：写通用序列化、校验寄存器结构体偏移时用 offsetof 断言，能在编译期发现布局与手册不符。\n\n**易错点**：它给的是偏移不是大小，也不是对齐边界；总大小要用 `sizeof(struct S)`。"
-    },
-    {
-      "id": "nc-057",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "大小端",
-        "字节序",
-        "内存"
-      ],
-      "question": "32 位值 `0x12345678` 从地址 0x00 开始存放，若该 MCU 是小端，地址 0x00 处的字节是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "0x56"
-        },
-        {
-          "key": "B",
-          "text": "0x12"
-        },
-        {
-          "key": "C",
-          "text": "0x34"
-        },
-        {
-          "key": "D",
-          "text": "0x78"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要区分**：一个多字节数要拆成单字节依次存进内存，先放高位还是低位必须有约定。\n\n**怎么做到**：小端（little-endian）把最低有效字节放在最低地址，所以 0x00 放 0x78，往上依次 0x56、0x34、0x12；大端则反过来，0x00 放 0x12。\n\n**类比**：小端像写数字时先写个位，大端像先写最高位；ARM Cortex-M 默认就是小端。\n\n**STM32 对应**：STM32 为小端，而很多传感器/网络协议按大端（高字节在前）传数据，收到后要手动 `ntohs` 式调换字节。\n\n**易错点**：端序只影响多字节数据在内存的排列，不影响该变量在 C 里参与运算时的数值。"
-    },
-    {
-      "id": "nc-058",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "union",
-        "内存",
-        "大小端"
-      ],
-      "question": "关于联合体 union，下面说法正确的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "成员共享同一块内存，大小取最大"
-        },
-        {
-          "key": "B",
-          "text": "成员各自独立，大小为成员之和"
-        },
-        {
-          "key": "C",
-          "text": "联合体不能用来判断大小端"
-        },
-        {
-          "key": "D",
-          "text": "同一时刻可同时保存所有成员"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么需要**：同一处存储在不同时刻要按不同类型解释（如同一寄存器既当整体又拆字节），没必要为每种类型各开一块内存。\n\n**怎么做到**：所有成员都从同一偏移 0 开始、重叠存放，union 总大小按最大成员，并满足其对齐。\n\n**类比**：像一个多功能插座位，插什么类型的插头就当什么用，但同一时刻只有一种解释有效。\n\n**STM32 对应**：常用 union 配合 char 数组判断本机大小端，或把一个 uint32 寄存器拆成 4 个字节逐位处理。\n\n**易错点**：写一个成员后再读另一个成员属于重解释（类型双关），C 中通过 union 重解释字节是允许的；但不能同时“保存”多个独立成员的值。"
-    },
-    {
-      "id": "nc-059",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "内存对齐",
-        "大小端",
-        "缓冲区"
-      ],
-      "question": "用结构体指针直接强转解析外设收到的原始字节流，最容易踩的坑是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "结构体内有填充，且端序可能不一致"
-        },
-        {
-          "key": "B",
-          "text": "结构体不能定义在函数的外面"
-        },
-        {
-          "key": "C",
-          "text": "指针无法指向接收的缓冲区"
-        },
-        {
-          "key": "D",
-          "text": "字节流不能被结构体读取"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么有风险**：你期望结构体逐字节对应报文，但编译器可能插入填充使偏移错位；同时报文端序若与本机不同，多字节字段会被读反。\n\n**怎么做到**：可靠做法是让结构体 packed（或逐字节 memcpy），再对每个多字节字段显式做端序转换。\n\n**类比**：拿固定格数的表格去套一份外来清单，若表格里藏了空列、且对方数字书写方向相反，直接对就会串行。\n\n**STM32 对应**：解析传感器 UART/SPI 帧、CAN 数据场时，先确认帧无填充、端序一致，再映射，否则数值全错且不报错。\n\n**易错点**：强转本身能编译、能运行，错误是静默的，所以不会有任何编译提示，必须靠对齐与端序检查来防。"
-    },
-    {
-      "id": "nc-060",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "内存对齐",
-        "结构体",
-        "规则"
-      ],
-      "question": "结构体总大小（含尾部填充）默认要对齐到什么边界？",
-      "options": [
-        {
-          "key": "A",
-          "text": "对齐到第一个成员的大小"
-        },
-        {
-          "key": "B",
-          "text": "对齐到最大成员的对齐边界"
-        },
-        {
-          "key": "C",
-          "text": "对齐到成员个数的倍数"
-        },
-        {
-          "key": "D",
-          "text": "一律对齐到八字节边界"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么需要**：结构体常被放进数组，数组元素连续排列。若每个元素不按最严格成员对齐，第二个元素里的大成员就可能落到非对齐地址。\n\n**怎么做到**：编译器把结构体整体大小向上圆整到其“最大对齐要求成员”的整数倍，保证数组中每个元素都自然对齐。\n\n**类比**：包装箱统一按里面最大物件的模数做尺寸，多个箱子并排码放时，每箱的大件都对齐托盘刻度。\n\n**STM32 对应**：结构体数组用于 DMA 一批配置或采样时，元素间距（步长）等于圆整后的 sizeof，控制器按此步进才不会错位。\n\n**易错点**：边界取最大成员而非第一个成员，也不是固定 8；32 位系统常见是 4，除非含 double 等更大对齐类型。"
-    },
-    {
-      "id": "nc-061",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "预处理",
-        "define",
-        "编译过程"
-      ],
-      "question": "`#define` 宏替换发生在哪个阶段、本质是什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "编译时按变量类型来替换"
-        },
-        {
-          "key": "B",
-          "text": "运行时由 CPU 动态替换"
-        },
-        {
-          "key": "C",
-          "text": "链接时链接器做符号替换"
-        },
-        {
-          "key": "D",
-          "text": "编译前预处理器做纯文本替换"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要**：C 编译分多步，第一步预处理器专门处理所有 `#` 开头的指令，把宏名在源码里机械替换成替换列表，之后编译器才看到展开后的代码。\n\n**怎么做到**：它不懂 C 语法、不看类型，只是记号（token）级别的文本替换，替换完宏名本身在后续阶段已不存在。\n\n**类比**：像正式排版前的“查找并全部替换”，只认文字长得一样，不理解这句话什么意思。\n\n**STM32 对应**：寄存器位掩码、引脚号、晶振频率等常用宏定义，预处理后被常量替换，不占运行时调用开销。\n\n**易错点**：宏不是函数、没有运行时概念，也不做类型检查；正因为纯文本替换，写错括号要到展开编译时才暴露。"
-    },
-    {
-      "id": "nc-062",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "宏",
-        "副作用",
-        "未定义行为"
-      ],
-      "question": "执行下面代码后，`x` 的值是？\n```c\n#define DBL(a) ((a) + (a))\nint x = 1;\nint y = DBL(x++);\n```",
-      "options": [
-        {
-          "key": "A",
-          "text": "3"
-        },
-        {
-          "key": "B",
-          "text": "1"
-        },
-        {
-          "key": "C",
-          "text": "4"
-        },
-        {
-          "key": "D",
-          "text": "2"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么会这样**：宏是文本替换，`DBL(x++)` 被展开成 `((x++) + (x++))`，参数 `x++` 出现了两次，自增也执行两次，不像函数只求值一次。\n\n**怎么做到**：第一个 `x++` 取值 1 后 x 变 2，第二个 `x++` 取值 2 后 x 变 3，相加得 3 赋给 y，x 最终为 3。\n\n**类比**：你让“把这张票复印两份”，宏却把“撕一张票”这个动作也照做了两遍。\n\n**STM32 对应**：带副作用的表达式（++、读寄存器清标志）绝不能直接传进会重复引用参数的宏，否则寄存器被读/写多次。\n\n**易错点**：同一变量在两个序列点间多次自增，标准里这类写法属于未定义行为，不同编译器结果可能不同，工程上应避免而非依赖具体结果。"
-    },
-    {
-      "id": "nc-063",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "宏",
-        "运算符优先级",
-        "陷阱"
-      ],
-      "question": "带参宏为什么每个参数和整体都要包一层括号？",
-      "options": [
-        {
-          "key": "A",
-          "text": "防止宏名和变量重名"
-        },
-        {
-          "key": "B",
-          "text": "让宏的执行速度更快"
-        },
-        {
-          "key": "C",
-          "text": "让宏可以返回一个值"
-        },
-        {
-          "key": "D",
-          "text": "防止传入表达式时优先级出错"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要**：宏参数可能是 `a+b` 这种表达式，替换后若不加括号，周围运算符会按优先级重新结合，得到错误结果。\n\n**怎么做到**：把每个参数写成 `(a)`、整个替换列表再套一层 `(...)`，强制先算参数、整体作为一个操作数。\n\n**反例**：`#define MUL(a,b) a*b`，调用 `MUL(1+2,3)` 展开成 `1+2*3=7`，而不是期望的 9；正确写法 `((a)*(b))` 才得 9。\n\n**STM32 对应**：寄存器位操作宏如 `#define BIT(n) (1UL<<(n))`，参数和整体都加括号，传 `x+1` 也不会错。\n\n**易错点**：括号不影响速度，纯粹是正确性措施；只包整体不包参数仍可能出错，两者都要。"
-    },
-    {
-      "id": "nc-064",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "#运算符",
-        "字符串化",
-        "宏"
-      ],
-      "question": "宏定义里 `#x` 的作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "把参数 x 的数值取反"
-        },
-        {
-          "key": "B",
-          "text": "把两个记号 x 拼接起来"
-        },
-        {
-          "key": "C",
-          "text": "声明一个名为 x 的变量"
-        },
-        {
-          "key": "D",
-          "text": "把参数 x 转成字符串字面量"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要**：调试日志常想把变量名连同值一起打印，`#` 让预处理器把传入的记号转成带引号的字符串，省去手写变量名。\n\n**怎么做到**：`#define STR(x) #x`，则 `STR(abc)` 展开成 `\"abc\"`；配合嵌套宏可先展开再字符串化。\n\n**类比**：像给一个词自动加上引号，把“名称”变成“文本”。\n\n**STM32 对应**：断言、调试宏常用 `#x` 把出错的表达式原文打印出来，方便定位是哪条判断失败。\n\n**易错点**：`#` 只在宏参数里有效，是字符串化；记号拼接是另一个运算符 `##`，别混。"
-    },
-    {
-      "id": "nc-065",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "##运算符",
-        "记号拼接",
-        "宏"
-      ],
-      "question": "宏里 `##` 运算符的作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "注释掉一行代码"
-        },
-        {
-          "key": "B",
-          "text": "把参数转成字符串"
-        },
-        {
-          "key": "C",
-          "text": "把两个记号拼接成一个记号"
-        },
-        {
-          "key": "D",
-          "text": "执行逻辑与运算"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要**：想根据参数“拼出”一个标识符，比如统一生成 `GPIOA`、`GPIOB` 这类名字，就要把前缀和参数粘成一个记号。\n\n**怎么做到**：`#define PORT(n) GPIO##n`，`PORT(A)` 展开成 `GPIOA`，拼接结果必须是一个合法记号。\n\n**类比**：像把两个词块焊成一个完整单词，而不是并排摆放。\n\n**STM32 对应**：HAL/标准库的寄存器封装、批量初始化宏常用 `##` 由编号拼出外设名，减少重复代码。\n\n**易错点**：`##` 是拼接不是字符串化（那是 `#`），也不是逻辑与；拼接出的名字若不存在，编译期才报错。"
-    },
-    {
-      "id": "nc-066",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "可变参数宏",
-        "VA_ARGS",
-        "宏"
-      ],
-      "question": "`#define LOG(fmt, ...) printf(fmt, __VA_ARGS__)` 里 `__VA_ARGS__` 代表什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "当前所在的源文件名"
-        },
-        {
-          "key": "B",
-          "text": "这个宏函数的返回值"
-        },
-        {
-          "key": "C",
-          "text": "调用时传入的所有额外参数"
-        },
-        {
-          "key": "D",
-          "text": "一个固定空字符串"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要**：像 printf 这类参数个数不固定，宏也要能接收可变数量的参数并原样转发。\n\n**怎么做到**：`...` 占位捕获命名参数之后的所有实参，`__VA_ARGS__` 在替换列表里代表这一整串，展开时整体插入。\n\n**类比**：像一个“万能转发口”，后面来多少件就转多少件。\n\n**STM32 对应**：调试日志宏用可变参数封装 printf，可加级别前缀、统一开关，发布时用条件编译整段关掉。\n\n**易错点**：它代表的是参数序列不是返回值；C99 起支持，至少要有一个额外参数（C20 才有 `__VA_OPT__` 处理空参）。"
-    },
-    {
-      "id": "nc-067",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "条件编译",
-        "预处理",
-        "裁剪"
-      ],
-      "question": "`#ifdef DEBUG ... #else ... #endif` 的主要用途是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "提高代码运行速度"
-        },
-        {
-          "key": "B",
-          "text": "检测变量是否为空"
-        },
-        {
-          "key": "C",
-          "text": "按宏是否定义选择性编译"
-        },
-        {
-          "key": "D",
-          "text": "运行时切换程序分支"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要**：同一份代码要在调试/发布、不同芯片型号、不同功能开关下编译，没选中的部分根本不进固件，省 Flash、不影响运行。\n\n**怎么做到**：预处理器判断宏是否定义（或 `#if 表达式`真假），只保留符合条件的分支交给编译器，其余丢弃。\n\n**类比**：像出厂前按配置单决定装哪些零件，没选的零件压根不装机，而不是装了再关。\n\n**STM32 对应**：用 `#ifdef USE_FREERTOS`、`#define STM32F4` 等做平台适配和功能裁剪，头文件里大量用条件编译选寄存器定义。\n\n**易错点**：这是编译期选择，不占运行时分支判断；它判断的是宏而非变量的值，所以不能用来检测运行时数据。"
-    },
-    {
-      "id": "nc-068",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "头文件保护",
-        "条件编译",
-        "头文件"
-      ],
-      "question": "头文件里写 `#ifndef X / #define X / #endif` 守卫，是为了防止什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "同一头文件被重复包含"
-        },
-        {
-          "key": "B",
-          "text": "变量被意外修改"
-        },
-        {
-          "key": "C",
-          "text": "程序运行时崩溃"
-        },
-        {
-          "key": "D",
-          "text": "编译器优化代码"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么需要**：一个源文件可能经多条 `#include` 路径间接包含同一头文件，若重复展开，里面的类型定义、函数声明会出现两次，编译报重复定义。\n\n**怎么做到**：第一次包含时宏 X 未定义，进入并定义 X；再次包含时 `#ifndef` 为假，整段内容被跳过。\n\n**类比**：像进门盖一次章，之后再看到章就不再重复登记。\n\n**STM32 对应**：每个驱动、寄存器定义头文件都带守卫，才能被 main 和各模块安全地多次包含。\n\n**易错点**：守卫宏名要唯一（常用文件名+路径）；`#pragma once` 是非标准但被广泛支持的等价简洁写法，二者都只防重复包含，不防运行时错误。"
-    },
-    {
-      "id": "nc-069",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "内联函数",
-        "宏",
-        "对比"
-      ],
-      "question": "相比宏，用 `static inline` 函数的主要好处是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "能定义全局变量"
-        },
-        {
-          "key": "B",
-          "text": "有类型检查，参数只求值一次"
-        },
-        {
-          "key": "C",
-          "text": "在预处理阶段就展开"
-        },
-        {
-          "key": "D",
-          "text": "一定比宏占用更少"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么需要**：宏无类型检查、参数可能被重复求值，容易出隐蔽 bug；inline 函数保留函数的语义，又能避免普通函数的调用开销。\n\n**怎么做到**：编译器对参数按声明类型检查、只求值一次入栈（或寄存器），并在合适处把函数体内联展开，兼顾安全与效率。\n\n**类比**：宏是不管对错的“照抄”，inline 是“懂规矩的助手”，先核对类型再干活。\n\n**STM32 对应**：短小的寄存器访问、位操作封装优先用 static inline（HAL 头文件里大量如此），复杂逻辑再用普通函数。\n\n**易错点**：inline 是编译期建议、不保证一定内联，也不在预处理阶段；它不保证体积更小，递归/大函数内联反而增大代码。"
-    },
-    {
-      "id": "nc-070",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "宏",
-        "预处理",
-        "语句封装"
-      ],
-      "question": "宏定义要写多行时，行尾那个反斜杠 `\\` 的作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "把这一行注释掉"
-        },
-        {
-          "key": "B",
-          "text": "续行，下一行仍属于本宏"
-        },
-        {
-          "key": "C",
-          "text": "让宏执行除法"
-        },
-        {
-          "key": "D",
-          "text": "标记宏定义结束"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么需要**：预处理器默认以换行符作为一条指令的结束，而宏有时要写成多条语句，必须让它忽略这个换行。\n\n**怎么做到**：行尾的 `\\` 紧跟换行，构成“续行转义”，预处理器把下一行拼到同一逻辑行；注意 `\\` 后不能再有空格，否则续行失效。\n\n**类比**：像写文章时的“接下页”，告诉读者这句还没写完。\n\n**STM32 对应**：多语句封装宏（如 `do{...}while(0)` 形式的安全宏）靠续行写成块，调用时像一条语句。\n\n**易错点**：`\\` 是续行不是除法也不是注释；宏定义结束不需要特殊标记，没有续行的第一个换行即结束。"
-    },
-    {
-      "id": "nc-071",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "内存分区",
-        "存储区",
-        "底层原理"
-      ],
-      "question": "一个运行中的嵌入式程序，其代码和变量分别落在哪些存储区？",
-      "options": [
-        {
-          "key": "A",
-          "text": "所有代码和变量都在栈里面"
-        },
-        {
-          "key": "B",
-          "text": "局部变量都存放在 Flash 里"
-        },
-        {
-          "key": "C",
-          "text": "代码在 Flash，变量分放 RAM"
-        },
-        {
-          "key": "D",
-          "text": "所有的数据都存放在 Flash 里"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要分区**：Flash 掉电不丢、能存代码和常量但写慢；RAM 读写快但掉电丢，适合运行时变量。两者分工，程序才能既持久又快速。\n\n**怎么做到**：代码和常量放 Flash；运行时变量按性质分到 RAM 里的 data、bss、堆、栈四个区。\n\n**类比**：Flash 像仓库（长期存货、取货慢），RAM 像工作台（手边操作、下班清空），不同物料摆不同位置。\n\n**STM32 对应**：STM32 内部 Flash 存固件，SRAM 承载 data/bss/堆/栈，链接脚本（.ld）和启动文件负责划定各段地址。\n\n**易错点**：局部变量在 RAM 的栈上而非 Flash；不是所有东西都在 Flash，掉电后运行时变量本就会丢。"
-    },
-    {
-      "id": "nc-072",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "data段",
-        "内存分区",
-        "启动文件"
-      ],
-      "question": "已初始化全局变量 `int g = 5;`，这个 5 在启动时是怎么进到 RAM 的？",
-      "options": [
-        {
-          "key": "A",
-          "text": "属 data，初值在 Flash 启动拷入"
-        },
-        {
-          "key": "B",
-          "text": "属 bss，启动时清零，不占 Flash"
-        },
-        {
-          "key": "C",
-          "text": "属堆，需要手动去申请和释放空间"
-        },
-        {
-          "key": "D",
-          "text": "属栈，函数被调用时才去分配空间"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么需要**：RAM 掉电后数据丢失，初值 5 必须有个永久保存的出处，而 Flash 掉电不丢，正好存这份初始镜像。\\n\\n**怎么做到**：`g=5` 属于 data 段，启动文件在进入 main 前，把 Flash 里的初值逐字节拷贝到 RAM 的 data 区，之后代码读写的都是 RAM 这份。\\n\\n**类比**：像开店前把仓库（Flash）里的标准摆货搬到柜台（RAM），柜台夜里是空的，每天重新摆。\\n\\n**STM32 对应**：启动汇编里 `__data_start__` 到 `__etext` 的拷贝循环就是这一步，没执行它，全局变量拿不到正确初值。\\n\\n**易错点**：变量本体在 RAM、只有初始副本在 Flash；初值不是 main 里赋的，也不是随机产生的。"
-    },
-    {
-      "id": "nc-073",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "bss段",
-        "内存分区",
-        "启动文件"
-      ],
-      "question": "未初始化全局变量 `int g;` 为什么默认是 0？它占用 Flash 吗？",
-      "options": [
-        {
-          "key": "A",
-          "text": "属于栈，其值随机且不可预测"
-        },
-        {
-          "key": "B",
-          "text": "属 bss，启动清零，不占 Flash"
-        },
-        {
-          "key": "C",
-          "text": "属 data，零初值会存入 Flash"
-        },
-        {
-          "key": "D",
-          "text": "属于堆，需手动申请分配空间"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么需要 bss**：大量未初始化（或显式置 0）的全局变量，若都在 Flash 存一份 0 会浪费空间，于是只记录它们需要多大 RAM。\n\n**怎么做到**：bss 段在 RAM 里只占位置、不占 Flash 内容，启动代码在 main 前把整块 bss 清零，所以读到的是 0。\n\n**类比**：像只登记“需要多少个空盒子”，开工前统一把这些盒子擦干净，而不必在仓库里存一堆空盒。\n\n**STM32 对应**：启动文件里对 `__bss_start__` 到 `__bss_end__` 的清零循环；把大数组改成不初始化可显著减小固件体积。\n\n**易错点**：bss 的 0 是启动代码清出来的、有保证，不是随机值；它不占 Flash 只占 RAM。"
-    },
-    {
-      "id": "nc-074",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "栈",
-        "内存分区",
-        "函数调用"
-      ],
-      "question": "函数里的局部变量和返回地址主要存放在哪、由谁管理？",
-      "options": [
-        {
-          "key": "A",
-          "text": "Flash，永久保存"
-        },
-        {
-          "key": "B",
-          "text": "bss，启动时清零"
-        },
-        {
-          "key": "C",
-          "text": "堆，手动分配和释放"
-        },
-        {
-          "key": "D",
-          "text": "栈，自动分配，返回即释放"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要栈**：函数调用是嵌套的，每次调用都需要一块私有空间放局部变量、参数、返回地址，返回后要立刻归还。\n\n**怎么做到**：调用时栈指针（SP）向下移动开出栈帧，返回时 SP 回退，整块自动回收，无需手动管理。\n\n**类比**：像一摞叠放的托盘，每进一层函数放一个盘，退出就取走，始终只用最上面那个。\n\n**STM32 对应**：Cortex-M 启动时把 SP 初始化为栈顶，MSP/PSP 管理栈；局部数组过深或递归会造成栈溢出踩坏相邻内存。\n\n**易错点**：返回局部变量的地址是悬空指针——函数返回后该栈帧已失效；栈容量要在链接脚本里预留足够。"
-    },
-    {
-      "id": "nc-075",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "堆",
-        "malloc",
-        "内存碎片"
-      ],
-      "question": "用 malloc 得到的内存位于哪、有什么特点？",
-      "options": [
-        {
-          "key": "A",
-          "text": "bss，启动自动清零"
-        },
-        {
-          "key": "B",
-          "text": "栈，返回自动释放"
-        },
-        {
-          "key": "C",
-          "text": "Flash，掉电不丢失"
-        },
-        {
-          "key": "D",
-          "text": "堆，手动释放，易碎片化"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要堆**：有些内存在编译期不知道大小、生命周期又不随某次函数调用结束，需要运行时动态申请。\n\n**怎么做到**：堆是 RAM 里一块预留区域，malloc 从中切一块、free 归还，大小和时机由程序员控制；频繁申请释放会产生外部碎片。\n\n**类比**：像一块可自由分格的场地，租还之间会留下大小不一的空隙，可能总量够却找不到连续块。\n\n**STM32 对应**：裸机工程为确定性常改用静态内存池替代 malloc；必须用堆时要在链接脚本设定 `_heap` 大小并防泄漏。\n\n**易错点**：忘记 free 是内存泄漏，free 后再用是悬空指针；堆在 RAM、掉电丢失，不在 Flash。"
-    },
-    {
-      "id": "nc-076",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "static",
-        "存储期",
-        "作用域"
-      ],
-      "question": "函数内 `static int cnt;` 与普通局部变量最关键的区别是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "每次调用都会重新初始化"
-        },
-        {
-          "key": "B",
-          "text": "它会被存放在栈里面"
-        },
-        {
-          "key": "C",
-          "text": "生命周期贯穿全程，只初始化一次"
-        },
-        {
-          "key": "D",
-          "text": "只能在函数的外面访问"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要**：想让变量在函数多次调用间“记住”上次的值（计数、状态保持），但又不希望它成为谁都能访问的全局变量。\n\n**怎么做到**：static 局部变量具有静态存储期，实际放在 data/bss 而非栈上，整个程序运行期间存活，且只在第一次进入时初始化一次，但作用域仍限本函数。\n\n**类比**：像函数私有的一个“记事本”，别人看不到，但每次进来翻开还是上次那页。\n\n**STM32 对应**：驱动里记录上一次状态、软件计数、单例标志常用 static 局部，避免污染全局命名空间。\n\n**易错点**：它不在栈上、不会随返回释放；默认只初始化一次，不是每次调用重置；作用域仍限函数内。"
-    },
-    {
-      "id": "nc-077",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "static",
-        "链接",
-        "作用域"
-      ],
-      "question": "文件顶部写 `static void helper(void)`，这里的 static 作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "让变量只初始化一次"
-        },
-        {
-          "key": "B",
-          "text": "限制作用域到本文件，外部不可见"
-        },
-        {
-          "key": "C",
-          "text": "让这个函数执行更快"
-        },
-        {
-          "key": "D",
-          "text": "把函数放进 Flash"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么需要**：模块内部的辅助函数不希望暴露给其他文件，也避免与别的文件同名函数冲突，就要给它内部链接。\n\n**怎么做到**：文件作用域的 static 把该符号标记为内部链接，仅当前编译单元可见，其他文件即使 extern 声明也链接不到。\n\n**类比**：像房间内部的门，只在本屋能用，走廊上的人看不到也进不来。\n\n**STM32 对应**：驱动文件里不对外的辅助函数、文件级变量加 static 做封装，是 C 实现模块化、避免命名污染的标准手段。\n\n**易错点**：这里的 static 与“保持值/初始化一次”无关（那是 static 局部变量的语义）；它不影响速度，也不改变存放段。"
-    },
-    {
-      "id": "nc-078",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "extern",
-        "链接",
-        "声明"
-      ],
-      "question": "头文件里写 `extern int g;`，其含义是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "声明 g 在别处定义，不分配内存"
-        },
-        {
-          "key": "B",
-          "text": "把 g 存入 Flash"
-        },
-        {
-          "key": "C",
-          "text": "让 g 只在本文件用"
-        },
-        {
-          "key": "D",
-          "text": "重新定义一个变量 g"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么需要**：多个文件要共享同一个全局变量，不能各自定义（会重复），需要一处定义、别处声明。\n\n**怎么做到**：`extern int g;` 只是声明类型、告诉编译器 g 在某个 .c 里定义，不分配内存；链接时再把引用解析到唯一定义处。\n\n**类比**：声明像“这个东西存在、在别处”，定义才是“真正把它造出来”。\n\n**STM32 对应**：共享配置、全局状态在某 .c 定义，头文件 extern 声明供各模块引用；定义只能有一个，否则链接报多重定义。\n\n**易错点**：extern 声明带初值会变成定义；它不限制作用域（那是 static），也不决定存放段。"
-    },
-    {
-      "id": "nc-079",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "weak",
-        "弱符号",
-        "启动文件"
-      ],
-      "question": "中断处理/HAL 回调常用 `__weak` 弱定义，好处是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "强制进入 Flash"
-        },
-        {
-          "key": "B",
-          "text": "让这个函数更快"
-        },
-        {
-          "key": "C",
-          "text": "用户重写同名函数会自动覆盖"
-        },
-        {
-          "key": "D",
-          "text": "这个函数不能被调用"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要 weak**：库要预留一个可被用户定制的钩子（如中断向量指向的处理函数、HAL 回调），又得提供默认空实现保证链接通过。\n\n**怎么做到**：弱符号优先级低，用户一旦定义同名强符号，链接器自动用强符号覆盖弱符号；不重写时就用默认实现。\n\n**类比**：像预留的“可替换零件”，你不换就用标配，自己装一个同名的就自动采用你的。\n\n**STM32 对应**：启动文件里所有中断处理函数、HAL 的 `__weak HAL_xxx_Callback` 都是弱定义，用户在工程里写同名函数即生效，无需改库。\n\n**易错点**：弱函数仍可被调用（默认实现）；重写时函数名和签名必须完全一致才会被识别为覆盖，否则只是两个函数。"
-    },
-    {
-      "id": "nc-080",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "存储期",
-        "作用域",
-        "概念"
-      ],
-      "question": "C 里的“存储期”（静态/自动/动态）描述的是什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "变量能够取值的范围"
-        },
-        {
-          "key": "B",
-          "text": "变量占用字节大小"
-        },
-        {
-          "key": "C",
-          "text": "变量的编译优先级"
-        },
-        {
-          "key": "D",
-          "text": "变量占用内存的存活时间"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么区分存储期**：决定变量何时被分配、何时回收，是理解内存布局和生命周期的基础，和“作用域”（在哪能看见）是两件事。\n\n**怎么做到**：静态存储期（全局、static）全程存活；自动存储期（普通局部）随块进出在栈上分配回收；动态存储期（malloc）由程序员手动控制。\n\n**类比**：存储期是“这张桌子能用多久”，作用域是“在哪些房间能提到它”，别混淆。\n\n**STM32 对应**：判断变量落在 data/bss、栈还是堆，看的就是存储期，进而决定它占不占启动初始化、是否线程安全。\n\n**易错点**：存储期管生命周期不管取值范围或大小；一个 static 局部变量作用域很小但存储期是静态全程。"
-    },
-    {
-      "id": "nc-081",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "可重入",
-        "并发",
-        "中断"
-      ],
-      "question": "一个函数被主循环和多个中断同时调用仍保证结果正确，称它是什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "内联函数，编译期展开"
-        },
-        {
-          "key": "B",
-          "text": "可重入函数，并发调用安全"
-        },
-        {
-          "key": "C",
-          "text": "静态函数，文件内可见"
-        },
-        {
-          "key": "D",
-          "text": "递归函数，会调用自身"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么需要**：在有中断/RTOS 的系统里，一个函数可能在执行到一半被打断，中断里又调用同一函数，若它依赖共享的可变状态，两次调用就会互相踩。\n\n**怎么做到**：可重入函数不使用函数内 static 或全局可变数据，只依赖局部变量（在各自栈上）和参数，多个执行流同时进入也互不干扰。\n\n**类比**：像每次都自带工具、不共用工作台的工匠，来多少人同时干活都不会抢工具。\n\n**STM32 对应**：ISR 里调用的数学、字符串处理函数必须可重入；标准库的 `strcpy` 等只用栈和参数，天然可重入，而带 static 缓存的版本不行。\n\n**易错点**：可重入不等于递归（那是自己调自己）；它强调的是并发执行安全，关键在不碰共享可变状态。"
-    },
-    {
-      "id": "nc-082",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "可重入",
-        "局部变量",
-        "共享资源"
-      ],
-      "question": "写出可重入函数，最关键的一条做法是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "只操作局部变量和参数，不碰共享"
-        },
-        {
-          "key": "B",
-          "text": "把函数体写得尽量长一些"
-        },
-        {
-          "key": "C",
-          "text": "函数不能调用任何其他函数"
-        },
-        {
-          "key": "D",
-          "text": "函数内部只使用 static 变量"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么**：局部变量在每次调用的栈帧里独立存在，两个执行流各有一份，天然隔离；而 static/全局变量只有一份，并发访问会冲突。\n\n**怎么做到**：状态全部通过参数传入、结果用返回值带出；确需访问共享资源时，用关中断/信号量保护，或做成只读常量。\n\n**类比**：把所有“记忆”放在调用者给的便签（参数、局部）上，而不是写在墙上的公共黑板。\n\n**STM32 对应**：驱动里把上下文指针作为参数传给函数（如 `xxx_handle(inst)`），而非用全局变量，就能同时支持多个外设实例且可重入。\n\n**易错点**：用 static 恰恰破坏可重入；可重入函数可以调用其他可重入函数，不是不能调用。"
-    },
-    {
-      "id": "nc-083",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "ISR",
-        "中断",
-        "实时性"
-      ],
-      "question": "中断服务程序（ISR）为什么要求尽量短、尽快返回？",
-      "options": [
-        {
-          "key": "A",
-          "text": "会损坏硬件的寄存器"
-        },
-        {
-          "key": "B",
-          "text": "会减少 Flash 空间"
-        },
-        {
-          "key": "C",
-          "text": "编译器会直接报错"
-        },
-        {
-          "key": "D",
-          "text": "会阻塞同级中断，影响实时性"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要**：进入 ISR 后，同优先级或更低优先级中断被挡住（默认），若 ISR 拖很久，其他紧急事件不能及时响应，中断延迟变大，甚至丢中断。\n\n**怎么做到**：ISR 里只做最必要的事——读数据、清标志、置标志或发信号量，重活交给主循环/任务处理（顶半部/底半部思想）。\n\n**类比**：像急救员先把病人抬上车、拉响通知，复杂治疗交给医院，不在现场久拖。\n\n**STM32 对应**：串口 ISR 通常只把字节塞进缓冲、置 flag，解析放主循环；RTOS 里 ISR 用 `FromISR` 系列 API 通知任务。\n\n**易错点**：ISR 长短不影响编译和 Flash，也不会损坏寄存器；代价是实时性，不是资源或语法问题。"
-    },
-    {
-      "id": "nc-084",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "ISR",
-        "中断",
-        "printf"
-      ],
-      "question": "下面哪件事不应该在普通 ISR 里直接做？",
-      "options": [
-        {
-          "key": "A",
-          "text": "调用阻塞延时或 printf"
-        },
-        {
-          "key": "B",
-          "text": "去置一个软件标志位"
-        },
-        {
-          "key": "C",
-          "text": "去读一次数据寄存器"
-        },
-        {
-          "key": "D",
-          "text": "去写一次硬件寄存器"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么不能**：阻塞延时靠忙等或调度，会让 ISR 长时间不返回；printf 往往带缓冲、可能 malloc、还可能触发半主机/串口阻塞，三者都不可接受。\n\n**怎么做到**：ISR 里只做非阻塞的寄存器读写、置标志、给任务发信号量；需要打印就把信息存起来，主循环再打。\n\n**类比**：消防员在火场里不能停下来慢慢写报告，先处置，报告回去再写。\n\n**STM32 对应**：ISR 中用 `xSemaphoreGiveFromISR`、`vTaskNotifyGiveFromISR` 这类专用非阻塞 API，绝不能用普通 `xSemaphoreTake` 死等。\n\n**易错点**：寄存器读写和置标志是 ISR 的正常动作；问题只在“阻塞/慢/不确定”的操作上。"
-    },
-    {
-      "id": "nc-085",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "可重入",
-        "ISR",
-        "函数设计"
-      ],
-      "question": "ISR 里调用的函数必须满足什么条件？",
-      "options": [
-        {
-          "key": "A",
-          "text": "函数不能有返回值"
-        },
-        {
-          "key": "B",
-          "text": "必须是内联的函数"
-        },
-        {
-          "key": "C",
-          "text": "必须可重入，不依赖共享状态"
-        },
-        {
-          "key": "D",
-          "text": "必须定义在主文件"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么**：被调函数若使用共享可变状态，主程序可能正好也在该函数里，中断嵌套调用就会破坏状态，返回后主程序拿到错误结果。\n\n**怎么做到**：保证它可重入（只用局部/参数），或对共享数据关中断保护；与是否内联、有无返回值、写在哪个文件无关。\n\n**类比**：中断里临时借用的工序必须是“随时可安全插队”的，不能依赖一份正被占用的公共状态。\n\n**STM32 对应**：编译工具链提供的库函数多为可重入版；选第三方库时要确认其 ISR 安全性，否则要自己封装。\n\n**易错点**：不要求内联或无返回值，也不要求同文件；唯一硬要求是可重入/共享受保护。"
-    },
-    {
-      "id": "nc-086",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "值传递",
-        "传参",
-        "指针"
-      ],
-      "question": "C 函数默认的参数传递方式及其效果是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "全局传递，变量共享"
-        },
-        {
-          "key": "B",
-          "text": "地址传递，外部一定被改"
-        },
-        {
-          "key": "C",
-          "text": "值传递，改的是副本，不影响外部"
-        },
-        {
-          "key": "D",
-          "text": "引用传递，函数内能改外部"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么**：实参在调用时被求值、复制一份给形参，函数体内操作的是这个副本，所以改形参不会动到调用者的原变量。\n\n**怎么做到**：想让函数修改外部，就得显式传地址（指针），函数里通过指针解引用改原变量；C 没有 C++ 那种引用语法。\n\n**类比**：像把文件复印一份给对方改，原件不受影响；想让他改原件，得把你家钥匙（地址）给他。\n\n**STM32 对应**：传结构体指针可避免大对象整体拷贝的栈开销，又能让函数改实例；普通小参数用值传递更清晰安全。\n\n**易错点**：传指针本身也是“按值”传（复制地址），只是通过地址能找到原变量；C 默认不存在引用传递。"
-    },
-    {
-      "id": "nc-087",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "栈帧",
-        "递归",
-        "函数调用"
-      ],
-      "question": "函数能正确嵌套和递归，硬件/ABI 上靠什么支持？",
-      "options": [
-        {
-          "key": "A",
-          "text": "寄存器直接复用不保存"
-        },
-        {
-          "key": "B",
-          "text": "编译器会禁止嵌套"
-        },
-        {
-          "key": "C",
-          "text": "每次调用建独立栈帧，互不干扰"
-        },
-        {
-          "key": "D",
-          "text": "用全局变量保存每次调用"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么**：每一层调用都有自己的参数、局部变量和返回地址，必须有独立空间，否则内层会覆盖外层的数据。\n\n**怎么做到**：调用时在栈上压入一个栈帧（含返回地址、保存的寄存器、局部变量），返回时弹出；多层调用的栈帧自然堆叠，递归就是反复压栈。\n\n**类比**：像一摞依次叠放的盘子，每层函数一个盘，最内层用完逐层取走，外层盘子原样还在。\n\n**STM32 对应**：递归深度受栈大小限制，嵌入式栈通常很小，过深会栈溢出导致 HardFault，能用循环/迭代就少用递归。\n\n**易错点**：靠的是栈不是全局变量；寄存器要按调用约定保存，不能直接复用。"
-    },
-    {
-      "id": "nc-088",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "调用约定",
-        "寄存器",
-        "Cortex-M"
-      ],
-      "question": "按 AAPCS（Cortex-M 调用约定），函数的整数返回值通常放在哪个寄存器？",
-      "options": [
-        {
-          "key": "A",
-          "text": "R1"
-        },
-        {
-          "key": "B",
-          "text": "SP"
-        },
-        {
-          "key": "C",
-          "text": "R0"
-        },
-        {
-          "key": "D",
-          "text": "LR"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要约定**：调用者和被调用者必须就“参数放哪、返回值放哪、谁负责保存寄存器”达成一致，才能独立编译又正确链接。\n\n**怎么做到**：AAPCS 规定前 4 个参数用 R0~R3，更多参数走栈；整数/指针返回值放 R0，被调用者保存 R4~R11，LR(R14) 存返回地址，SP(R13) 是栈指针。\n\n**类比**：像窗口交接的固定流程——东西统一放第一个托盘（R0），双方都知道去哪取。\n\n**STM32 对应**：看反汇编时函数末尾 `bx lr` 之前，返回值已在 R0；理解这点能看懂编译器生成的汇编和内联汇编接口。\n\n**易错点**：R1 配合 R0 可返回 64 位值，但单字返回是 R0；SP/LR 不用于返回值。"
-    },
-    {
-      "id": "nc-089",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "中断",
-        "栈帧",
-        "Cortex-M"
-      ],
-      "question": "Cortex-M 进异常时硬件自动压栈（xPSR、PC、LR、R12、R3~R0），主要目的是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "去重置栈指针的值"
-        },
-        {
-          "key": "B",
-          "text": "去提高中断的优先级"
-        },
-        {
-          "key": "C",
-          "text": "去清空所有寄存器内容"
-        },
-        {
-          "key": "D",
-          "text": "保存现场，返回后能继续执行"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么**：异常会打断正在执行的代码，而 ISR 也要用这些寄存器，若不保存，返回后原代码的寄存器值已被改，无法继续。\n\n**怎么做到**：硬件在进入 ISR 前自动把 8 个寄存器压进当前栈，ISR 执行完，异常返回指令触发硬件自动出栈恢复，无需手动写保存代码。\n\n**类比**：像进手术室前把随身物品统一登记存放，出来原样领回，过程中被别人用了也不影响。\n\n**STM32 对应**：这是 Cortex-M 相比传统 ARM 的硬件自动入栈，减少了软件延迟；栈内容里的 PC 就是被打断处，HardFault 时可据此定位。\n\n**易错点**：压栈是保存不是清空，也不改优先级或 SP；SP 会移动但不是重置，返回即恢复。"
-    },
-    {
-      "id": "nc-090",
-      "category": "C语言",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "volatile",
-        "ISR",
-        "编译器优化"
-      ],
-      "question": "主循环和 ISR 都访问的全局标志位，为什么要加 volatile？",
-      "options": [
-        {
-          "key": "A",
-          "text": "自动加上互斥保护"
-        },
-        {
-          "key": "B",
-          "text": "防止优化进寄存器，每次读内存"
-        },
-        {
-          "key": "C",
-          "text": "让变量的存取更快"
-        },
-        {
-          "key": "D",
-          "text": "让变量的访问变成原子"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么**：编译器若发现主循环里反复读一个变量、循环内又没改它，可能把它缓存到寄存器甚至优化掉判断；但变量会在 ISR 中被改，缓存就读不到新值。\n\n**怎么做到**：volatile 告诉编译器每次都从内存重新加载、不做缓存优化，保证 ISR 改完主循环能立刻看到。\n\n**类比**：在公告栏（内存）前每次都抬头看最新通知，而不是把第一次看到的内容记在小本本（寄存器）上反复用。\n\n**STM32 对应**：所有外设寄存器、ISR 与主程序共享的标志都要 volatile；硬件寄存器头文件里的定义都带 volatile。\n\n**易错点**：volatile 只保证可见性、不保证原子性，也不加锁、不提速；多字节共享变量仍需关中断或用原子操作。"
-    },
-    {
-      "id": "nh-001",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "ADC",
-        "分辨率",
-        "模拟输入"
-      ],
-      "question": "12 位 ADC、参考电压 3.3V，它能分辨的最小电压变化约为？",
-      "options": [
-        {
-          "key": "A",
-          "text": "约 0.33 V"
-        },
-        {
-          "key": "B",
-          "text": "约 12 mV"
-        },
-        {
-          "key": "C",
-          "text": "约 3.3 mV"
-        },
-        {
-          "key": "D",
-          "text": "约 0.81 mV"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要分辨率**：ADC 把连续的模拟电压量化成有限个数字档位，12 位有 2^12 = 4096 个码，码越多每档越细。\n\n**怎么算**：1 LSB = Vref / 4096 = 3.3 / 4096 ≈ 0.000806 V ≈ 0.81 mV，这是它能区分的最小变化。\n\n**类比**：像一把 4096 格的尺子量 3.3 米，每格约 0.8 毫米，小于一格的差别读不出来。\n\n**STM32 对应**：STM32F1/F4 多为 12 位 SAR ADC；想分辨更弱信号，可加运放放大、过采样，或选更高位数 ADC。\n\n**易错点**：分母是 4096 不是 4095（码值范围 0~4095）；别用 3.3/12 或 3.3/256 算。"
-    },
-    {
-      "id": "nh-002",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "ADC",
-        "换算",
-        "公式"
-      ],
-      "question": "数字量 N 与输入电压 V 的换算关系（Vref 为参考）是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "V = Vref / N × 1"
-        },
-        {
-          "key": "B",
-          "text": "V = N × 4096 / Vref"
-        },
-        {
-          "key": "C",
-          "text": "V = N + Vref × 1"
-        },
-        {
-          "key": "D",
-          "text": "V = N × Vref / 4096"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么**：数字量 N 表示输入占满量程的 N/4096，乘回 Vref 才是真实电压，这是量化的逆过程。\n\n**怎么做到**：`V = N * Vref / 4096`，整数运算时注意先乘后除减少截断误差，或用定点避免浮点。\n\n**类比**：知道读了第几格、每格多宽，格数乘格宽就是长度。\n\n**STM32 对应**：读 DR 得到 N 后，软件按此式还原电压；用 `uint32_t mv = N*3300/4096` 直接得毫伏，省掉浮点。\n\n**易错点**：顺序别写反，先除后乘会因整数截断丢精度；N 与 Vref 不是相加关系。"
-    },
-    {
-      "id": "nh-003",
-      "category": "单片机",
+      "id": "v2-mcu-adc-1",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
       "difficulty": 2,
       "tags": [
         "ADC",
         "采样时间",
-        "电容"
+        "输入阻抗",
+        "分压电阻"
       ],
-      "question": "ADC 为什么要可编程设置“采样时间”，不能无限短？",
+      "question": "用 STM32 的 12 位 SAR 型 ADC 测量一块锂电池电压，硬件工程师为了极低待机功耗，选用了两颗 `1MΩ` 电阻做 1:1 分压直接接到 ADC 引脚（未加运放缓冲）。软件按最短采样时间（如 3 个 ADC 周期）连续采集后，发现读数始终比万用表实测值偏低一大截。最合理的硬件/软件联合排查结论是？",
       "options": [
         {
           "key": "A",
-          "text": "它决定参考电压"
+          "text": "外部高阻源（等效 500kΩ）对 ADC 内部采样电容充电 RC 时间常数太大，采样时间过短导致电容未充饱"
         },
         {
           "key": "B",
-          "text": "短采样提高分辨率"
+          "text": "12 位 ADC 最大只能测 1.0V 电压，电池分压后超过 1.0V 触发了内部钳位二极管削顶"
         },
         {
           "key": "C",
-          "text": "内部保持电容要时间充电"
+          "text": "ADC 采样周期设得越短精度越高，读数偏低是因为分压电阻功率太小发生了热漂移"
         },
         {
           "key": "D",
-          "text": "采样越短越省电"
+          "text": "分压电阻串联在 ADC 引脚上会把 12 位分辨率强制降为 8 位，必须把电阻换成电感分压"
         }
       ],
-      "answer": "C",
-      "explanation": "**为什么**：采样阶段 ADC 把输入电压接到内部一个保持电容上，电容通过信号源内阻充电，电压稳定到输入值需要时间，没充满就转换会读数偏小。\n\n**怎么做到**：采样时间按 ADC 时钟周期数可编程，信号源内阻越大，要选越长的采样时间保证电容充满。\n\n**类比**：像用水管给一个小桶接水，管子细（内阻大）就得留更多时间，桶没满就量会不准。\n\n**STM32 对应**：数据手册给出最大允许外接阻抗与采样时间的对应表，选采样时间要据此，不能只图快。\n\n**易错点**：采样时间不影响分辨率和参考电压，只影响电容能否充稳；太短读数错，不是更省电或更准。"
+      "answer": "A",
+      "explanation": "把模电 RC 充放电和 STM32 ADC 内部结构一串联就豁然开朗：SAR（逐次逼近型）ADC 内部有个几皮法（`C_ADC ≈ 4~8pF`）的采样保持电容。在采样开关合上的那几个 ADC 时钟周期里，外部信号源必须通过外部等效内阻 `R_AIN` 给这颗电容充电到误差 `< 0.5 LSB`！当外部用了两颗 `1MΩ` 分压时，戴维南等效内阻高达 `500kΩ`，RC 时间常数长达数微秒，你只给 3 个周期（不到 0.3μs）电容根本没充饱就开始量化，读数必然严重偏低且随通道切换串扰！软件上应拉长该通道的 **Sampling Time（如 480 周期）**，硬件上则在 ADC 引脚对地并联一颗 `0.1μF` 电荷蓄水电容，或加一级低功耗运放电压跟随器隔离阻抗。"
     },
     {
-      "id": "nh-004",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "ADC",
-        "转换时间",
-        "SAR"
-      ],
-      "question": "ADC 一次完整转换的总时间由哪两部分构成？",
-      "options": [
-        {
-          "key": "A",
-          "text": "参考时间加时钟时间"
-        },
-        {
-          "key": "B",
-          "text": "采样时间加中断时间"
-        },
-        {
-          "key": "C",
-          "text": "输入时间加输出时间"
-        },
-        {
-          "key": "D",
-          "text": "采样时间加转换时间"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么**：SAR ADC 分两步——先采样（保持电容跟踪输入），再逐位逼近转换，两者都占 ADC 时钟周期，要分别算。\n\n**怎么做到**：总时间 = 采样周期数 + 转换周期数（12 位 SAR 约固定 12.5 个周期），再乘 ADC 时钟周期。\n\n**类比**：像先花时间对焦（采样），再花时间拍照（逐位转换），出片时间是两段之和。\n\n**STM32 对应**：算最大采样率时必须把采样时间也算进去，不能只看 12 位转换周期，否则实际吞吐估高了。\n\n**易错点**：中断响应是转换完之后的软件动作，不计入硬件转换时间；没有“参考时间”这种说法。"
-    },
-    {
-      "id": "nh-005",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "ADC",
-        "参考电压",
-        "Vref"
-      ],
-      "question": "Vref+ 参考电压在 ADC 里起什么作用？",
-      "options": [
-        {
-          "key": "A",
-          "text": "它给 ADC 提供时钟"
-        },
-        {
-          "key": "B",
-          "text": "它直接放大输入"
-        },
-        {
-          "key": "C",
-          "text": "它是满量程电压基准"
-        },
-        {
-          "key": "D",
-          "text": "它决定通道数量"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要**：ADC 判断“输入占满量程的比例”，必须有一个稳定、精确的满量程基准，否则同样的输入在基准漂移时读数会变。\n\n**怎么做到**：Vref 定义码 4095 对应的电压，转换结果是输入相对 Vref 的比值；常用专门基准源或 VDDA。\n\n**类比**：像秤要先定“满秤是多重”，这个标准不准，称出来的数全跟着偏。\n\n**STM32 对应**：Vref+ 常接 VDDA，要求电源干净并加去耦；高精度场景外接独立基准芯片，噪声会直接进结果。\n\n**易错点**：Vref 不提供时钟、不决定通道数，也不放大信号，只定满量程基准；它若不稳，读数就不稳。"
-    },
-    {
-      "id": "nh-006",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "ADC",
-        "注入组",
-        "规则组"
-      ],
-      "question": "STM32 ADC 的“注入通道”相比规则通道，特点是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "注入通道不用触发"
-        },
-        {
-          "key": "B",
-          "text": "可打断规则转换，优先级高"
-        },
-        {
-          "key": "C",
-          "text": "只能转换，不能中断"
-        },
-        {
-          "key": "D",
-          "text": "注入通道分辨率更低"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么需要两组**：常规多通道扫描用规则组，但有些紧急测量要插队立即转，注入组就是为这种高优先级场景预留。\n\n**怎么做到**：注入触发到来时可打断正在进行的规则转换，先转注入通道，完了再恢复规则，两者各有独立数据寄存器。\n\n**类比**：像普通排队（规则组）和 VIP 插队（注入组），VIP 来了先办，办完普通队继续。\n\n**STM32 对应**：电机电流采样等需要与定时器精确同步、立即读取的场景常用注入组，规则组跑常规监测。\n\n**易错点**：注入组同样可中断、要触发、分辨率相同；区别在优先级和可打断，不是精度或触发要求不同。"
-    },
-    {
-      "id": "nh-007",
-      "category": "单片机",
+      "id": "v2-mcu-adc-2",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
       "difficulty": 2,
       "tags": [
         "ADC",
         "DMA",
-        "CPU卸载"
+        "多通道扫描",
+        "数据寄存器"
       ],
-      "question": "采集多个 ADC 通道，为什么常用 DMA 而不是每个通道都进中断？",
+      "question": "在 STM32 上开启规则组 ADC 多通道扫描模式（Scan Mode，依次采 CH0、CH1、CH2 三个通道）却**不使用 DMA**，软件只在转换结束中断里读 `ADC1->DR`，结果总是丢掉 CH0 和 CH1 的数据、只能读到 CH2。根本原因是？",
       "options": [
         {
           "key": "A",
-          "text": "它会去改变参考电压值"
+          "text": "规则组只支持单通道采集，多通道采集必须强制改用注入组（Injected Group）才允许触发中断"
         },
         {
           "key": "B",
-          "text": "自动搬运结果，减少 CPU 介入"
+          "text": "`ADC1->DR` 是 8 位寄存器装不下 3 个通道，必须把 ADC 分辨率降成 6 位才能同时存下三路"
         },
         {
           "key": "C",
-          "text": "不用 DMA 就不能转换"
+          "text": "整个规则组所有通道共用同一个数据寄存器 `ADC1->DR`，开启扫描后硬件自动连续覆盖，必须配合 DMA 搬运"
         },
         {
           "key": "D",
-          "text": "它能提高 ADC 分辨率"
+          "text": "STM32 硬件在扫描模式下会自动跳过前两个通道，只在最后一个通道才把结果写入 `DR`"
         }
       ],
-      "answer": "B",
-      "explanation": "**为什么**：多通道扫描时每个结果都进中断会频繁打断 CPU，浪费在进出中断和搬运上，高速采样还可能丢数据。\n\n**怎么做到**：DMA 自动把每个 DR 值搬到内存数组对应位置，一整轮完成才进一次中断，CPU 只在需要时处理数据。\n\n**类比**：像装了自动传送带，产品下线直接运到货架，不必每件都喊人来搬，一整批到了再通知。\n\n**STM32 对应**：规则组扫描 + DMA 循环模式是多通道采集的标准做法，配合双缓冲可连续不丢点。\n\n**易错点**：DMA 不改分辨率、参考电压，也不是转换的必要条件（可轮询/中断）；它只解决数据搬运效率。"
+      "answer": "C",
+      "explanation": "STM32 的规则组（Regular Group）可以排长达 16 个通道的序列，但硬件只给了**唯一一个 16 位数据寄存器 `ADCx->DR`**（而注入组才有 4 个独立的 `JDR1~JDR4`）！在默认“整组扫描完才置位 EOC”模式下，CH0 采完写进 `DR` → 几微秒后 CH1 采完立刻把 `DR` 覆盖 → CH2 采完再把 `DR` 覆盖，等软件进中断读 `DR` 时早只剩最后一个通道 CH2 了！因此规则组多通道扫描的标准绝配就是 **ADC + DMA**（每转换完一个通道硬件自动发 DMA 请求，把 `DR` 按顺序搬进 `adc_buf[0], adc_buf[1], adc_buf[2]`），或者改用非连续单通道轮询/开 `EOCS` 单通道 EOC 中断。"
     },
     {
-      "id": "nh-008",
-      "category": "单片机",
+      "id": "v2-mcu-adc-3",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
       "difficulty": 3,
       "tags": [
         "ADC",
-        "输入阻抗",
-        "采样时间"
+        "VREF",
+        "LDO",
+        "电源噪声",
+        "单板硬件"
       ],
-      "question": "信号源内阻较大时，对 ADC 采样有什么影响？",
+      "question": "一块 STM32 采集板直接用开关电源（Buck DCDC）输出的 3.3V 同时给数字内核 `VDD` 和模拟参考 `VDDA/VREF+` 供电，未做任何隔离滤波。实测发现传感器输入电压极其稳定，但 ADC 采样值末几位却剧烈跳动。最核心的根因与改进思路是？",
       "options": [
         {
           "key": "A",
-          "text": "会直接提高转换精度"
+          "text": "开关电源输出的是高频交流电而不是直流电，导致 ADC 内部比较器无法建立直流偏置工作点"
         },
         {
           "key": "B",
-          "text": "会改变参考电压"
+          "text": "ADC 采样值跳动是因为 `VDDA` 供电电流不足，只需把开关电源的额定输出电流从 1A 提高到 5A 即可彻底消除"
         },
         {
           "key": "C",
-          "text": "充电变慢，要加长采样时间"
+          "text": "Buck 开关电源纹波叠加数字内核瞬态电流噪声污染了 `VREF+`，导致量化尺子本身在抖动；模拟供电须用磁珠/LC 滤波或独立低噪声 LDO"
         },
         {
           "key": "D",
-          "text": "内阻大不影响采样"
+          "text": "STM32 12 位 ADC 在 3.3V 参考下理论固有误差就是 ±50 LSB，硬件改供电完全没有意义，只能靠软件丢弃低 6 位"
         }
       ],
       "answer": "C",
-      "explanation": "**为什么**：保持电容通过信号源内阻 RC 充电，内阻越大时间常数越大，电压上升越慢，固定采样时间内充不满。\n\n**怎么做到**：要么加长采样时间，要么在前端加电压跟随器（运放）降低输出阻抗，使电容快速充稳。\n\n**类比**：细水管灌满桶更慢，要么多等，要么换粗管（加缓冲器）。\n\n**STM32 对应**：直接接高阻传感器（如某些桥式、分压电路）要核对手册的最大源阻抗，超限读数会偏小且非线性。\n\n**易错点**：内阻影响的是充电速度/准确度，不会提高精度或改 Vref；忽略它是常见的采样误差源。"
+      "explanation": "这就是交接文档里专门提到的硬件与单片机串联典范：ADC 的转换公式是 `N = 4096 × V_in / V_ref`。`V_ref` 就是你手里量电压的**那把尺子**——12 位 ADC 在 3.3V 下 1 LSB 仅仅只有 **`0.81 mV`**！Buck 开关电源效率虽高，但输出纹波轻轻松松就有 20~50 mV，再加上 MCU 数字内核翻转产生的高频地弹噪声直接耦合进 `VDDA`，相当于尺子本身在上下狂抖几十个刻度，被测信号再稳，量出来的数字照样疯狂跳动！单板标准做法是：**DCDC 降压后经磁珠+退耦电容或再级联一颗高 PSRR 低噪声 LDO 专供 `VDDA/VREF+`（甚至独立基准源芯片如 REF3033）**，软件上再配合中值/滑动平均滤波进一步压低随机噪声。"
     },
     {
-      "id": "nh-009",
-      "category": "单片机",
+      "id": "v2-mcu-fls-1",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
       "difficulty": 2,
       "tags": [
-        "ADC",
-        "对齐",
-        "寄存器"
+        "Flash",
+        "扇区擦除",
+        "Bootloader",
+        "NOR Flash"
       ],
-      "question": "12 位结果设为右对齐时，数据在 16 位寄存器里如何放置？",
+      "question": "在 STM32F407 内部 NOR Flash 上做 Bootloader 串口升级或保存掉电参数时，关于 Flash 物理写入特性的描述，完全正确的是？",
       "options": [
         {
           "key": "A",
-          "text": "十二位分散在全部位"
+          "text": "STM32F407 的 512KB Flash 全部按均匀 1KB/页划分，每次擦除只需清除 1KB 数据即可"
         },
         {
           "key": "B",
-          "text": "只存高四位"
+          "text": "NOR Flash 支持按单字节任意把 `0` 改写为 `1`，因此更新参数只需直接覆写目标字节无需擦除"
         },
         {
           "key": "C",
-          "text": "高十二位有效，低位为零"
+          "text": "编程只能把 `1` 改为 `0`，要从 `0` 恢复 `1` 必须按整扇区擦除为全 `0xFF`"
         },
         {
           "key": "D",
-          "text": "低十二位有效，高位为零"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么提供对齐选项**：方便不同处理——右对齐直接当 0~4095 的整数运算，左对齐便于移位或凑 16 位高有效位格式。\n\n**怎么做到**：右对齐时 bit0~11 放结果、bit12~15 为 0，读出来就是数值 N；左对齐则结果在 bit4~15。\n\n**类比**：同一份数字在格子里靠左摆还是靠右摆，右对齐个位对齐，直接能加减。\n\n**STM32 对应**：常规软件换算用右对齐最省事；左对齐常用于快速取高位做粗阈值或配合 8 位总线。\n\n**易错点**：右对齐有效位在低端、高位补 0，别和左对齐搞反；12 位不会分散放置。"
-    },
-    {
-      "id": "nh-010",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "ADC",
-        "触发",
-        "转换"
-      ],
-      "question": "STM32 ADC 启动一次转换，可以由什么触发？",
-      "options": [
-        {
-          "key": "A",
-          "text": "只能由外部引脚"
-        },
-        {
-          "key": "B",
-          "text": "只能由软件来启动"
-        },
-        {
-          "key": "C",
-          "text": "软件或硬件触发都可以"
-        },
-        {
-          "key": "D",
-          "text": "必须 CPU 轮询"
+          "text": "擦除 Flash 扇区后所有字节自动清零为 `0x00`，随后写入逻辑是把对应比特从 `0` 编程为 `1`"
         }
       ],
       "answer": "C",
-      "explanation": "**为什么需要多种触发**：手动测量可软件启动，周期性、与电机/定时器同步的采样要硬件触发，才能不依赖 CPU 干预、时序精确。\n\n**怎么做到**：可选软件置 ADON/外部线、定时器 CC/TRGO、以及连续转换模式，硬件触发经触发选择器路由。\n\n**类比**：相机既能手动按快门，也能定时器自动拍、外部信号触发，按场景选。\n\n**STM32 对应**：定时器 TRGO 触发 ADC 采样是电机/电源闭环的标准接法，保证每个 PWM 周期固定点采样。\n\n**易错点**：不是只能软件或只能外部，两者都支持；轮询只是读取方式，和触发不是一回事。"
+      "explanation": "理解 NOR Flash 的物理底层（浮栅晶体管充放电）就不会写坏 Bootloader：擦除态是全 **`1`（`0xFF`）**，编程只能把 `1` 打成 `0`，绝不能把 `0` 直接改回 `1`——想把哪怕 1 个比特从 `0` 变回 `1`，必须把整个扇区整块擦成 `0xFF`！顺带盯紧 **A 选项是 STM32F103 迁移到 STM32F407 的超大陷阱**：F103 是均匀 1KB/2KB 页，但 **STM32F407VET6 的 512KB Flash 是不等长扇区**——Sector 0~3 各 **16KB**（合计正好 **64KB**，完美解释了你简历里为什么把 Bootloader 精准划为 64KB 占 Sector 0~3！）、Sector 4 是 **64KB**、Sector 5~7 各 **128KB**（合计 **448KB** 给 APP 区）！如果用 F103 的“按 2KB 擦页”思维去写 F407 升级，直接写崩。"
     },
     {
-      "id": "nh-011",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "定时器",
-        "寄存器",
-        "PSC"
-      ],
-      "question": "通用定时器实现定时，最核心的三个寄存器是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "内存、缓存、闪存"
-        },
-        {
-          "key": "B",
-          "text": "端口、中断、时钟"
-        },
-        {
-          "key": "C",
-          "text": "预分频、计数器、自动重装载"
-        },
-        {
-          "key": "D",
-          "text": "接收、发送、波特率"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要这三个**：要把高频总线时钟变成任意长的周期，先分频降低计数频率，再数到目标值就归零重来，三者配合才能精确设定时间。\n\n**怎么做到**：PSC 把输入时钟分频，CNT 按分频后时钟自增，ARR 设定计数上限，到值产生更新事件并清零，循环往复。\n\n**类比**：PSC 像把秒针换成更慢的针，CNT 是走的格数，ARR 是数到几就响铃并重新开始。\n\n**STM32 对应**：TIM 基本计时、PWM、输入捕获都建立在 PSC/CNT/ARR 上，高级定时器还多死区、重复计数器等。\n\n**易错点**：定时不靠 GPIO/RCC 寄存器（那些是外设和时钟门控）；核心是这三个定时寄存器。"
-    },
-    {
-      "id": "nh-012",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "定时器",
-        "公式",
-        "PSC"
-      ],
-      "question": "定时器时钟为 CK，定时周期 T 的计算公式（PSC、ARR 为写入值）是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "T = PSC × ARR / CK"
-        },
-        {
-          "key": "B",
-          "text": "T = CK / (PSC+1)"
-        },
-        {
-          "key": "C",
-          "text": "T = (PSC+1)(ARR+1)/CK"
-        },
-        {
-          "key": "D",
-          "text": "T = (ARR+1) / CK"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么**：分频后计数频率是 CK/(PSC+1)，每个计数周期再乘上要数的个数 (ARR+1)，才是完整定时周期。\n\n**怎么做到**：T = (PSC+1) × (ARR+1) / CK，先定 PSC 选计数频率，再用 ARR 凑目标周期。\n\n**类比**：钟摆每 (PSC+1) 个原始滴答摆一下，一共摆 (ARR+1) 下，总时间两者相乘再除以原频率。\n\n**STM32 对应**：配 1ms SysTick/TIM 中断时，按此式反推 PSC、ARR，常见 72MHz 下 PSC=71、ARR=999 得 1ms。\n\n**易错点**：两处 +1 不能漏（见下题）；只乘 PSC·ARR 会算短，只除 PSC 只得到计数频率不是周期。"
-    },
-    {
-      "id": "nh-013",
-      "category": "单片机",
+      "id": "v2-mcu-fls-2",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
       "difficulty": 3,
       "tags": [
-        "定时器",
-        "PSC",
-        "ARR"
+        "Flash",
+        "XIP",
+        "总线阻塞",
+        "中断延迟",
+        "Bootloader"
       ],
-      "question": "定时公式里 PSC、ARR 为什么都要 +1？",
+      "question": "STM32F407VET6 属于单 Bank 内部 Flash 架构。当 Bootloader 正在 Flash 中执行代码并调用 `HAL_FLASHEx_Erase()` 擦除一个 128KB 的 APP 扇区（耗时可能达 1~2 秒）时，此时来了一个串口接收中断，CPU 会发生什么？",
       "options": [
         {
           "key": "A",
-          "text": "为了提高定时器精度"
+          "text": "单 Bank Flash 擦写时不可同时取指，CPU 被总线挂起，中断须等擦完才响应"
         },
         {
           "key": "B",
-          "text": "写 0 代表分频一，从零起数"
+          "text": "触发串口中断会直接中止 Flash 擦除并报写入错误，导致该扇区变成半擦除损坏状态"
         },
         {
           "key": "C",
-          "text": "写 0 会停止计数"
+          "text": "串口中断正常零延迟执行，因为中断向量表和全部 ISR 代码默认在上电时就已经自动搬进了 SRAM"
         },
         {
           "key": "D",
-          "text": "硬件会自动加一误差"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么**：寄存器是无符号数、从 0 开始，写入 0 表示“不分频/数 1 个”，即实际分频系数和计数个数都比写入值大 1。\n\n**怎么做到**：PSC=0 时计数频率等于 CK（分频 1），ARR=0 时计 1 个就更新，所以物理量是写入值 +1。\n\n**类比**：像从 0 开始报数，报到 N 其实已经数了 N+1 个数。\n\n**STM32 对应**：想 72 分频要写 PSC=71，想数 1000 次写 ARR=999，写错会差一倍/一个周期。\n\n**易错点**：这不是误差或精度措施，写 0 也不会停表；纯粹是“从 0 计数”带来的 +1 关系。"
-    },
-    {
-      "id": "nh-014",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "PWM",
-        "定时器",
-        "频率"
-      ],
-      "question": "PWM 输出的频率由什么决定？",
-      "options": [
-        {
-          "key": "A",
-          "text": "由 PSC 和 ARR 决定"
-        },
-        {
-          "key": "B",
-          "text": "只由 CCR 来决定"
-        },
-        {
-          "key": "C",
-          "text": "由 GPIO 速度决定"
-        },
-        {
-          "key": "D",
-          "text": "由供电电压来决定"
+          "text": "Flash 控制器会自动暂停擦除流程先去服务串口中断，等中断返回后再无缝继续刚才的擦除动作"
         }
       ],
       "answer": "A",
-      "explanation": "**为什么**：PWM 周期就是计数器一个完整循环的时间，所以频率由分频和重装决定，和普通定时同源。\n\n**怎么做到**：PWM 频率 = CK / ((PSC+1)(ARR+1))，CCR 只决定在周期内何时翻转，不改频率。\n\n**类比**：ARR/PSC 决定“一整个波浪多长”，CCR 决定“波浪里高电平占多少”，两码事。\n\n**STM32 对应**：电机/LED 调光先定开关频率（改 PSC/ARR），再调 CCR 改变占空比。\n\n**易错点**：CCR 调占空比不调频率；GPIO 速度只限制边沿、供电电压与频率无关。"
+      "explanation": "这直接解释了你做 Bootloader 串口升级时为什么必须采用**“逐包 ACK / 先发擦除指令等板端擦完回 ACK 再发数据包”**的握手机制！STM32F407 单 Bank Flash 同一时刻不能既擦写又供 CPU 取指（Read-While-Write 只在双 Bank 芯片跨 Bank 时才支持）：只要一启动扇区擦除，Flash 总线立刻拉住等待状态（Stall）直到擦除完成（128KB 扇区最坏可达 1~2 秒！）。在此期间若中断代码还在 Flash 中，CPU 根本取不到中断指令，如果上位机不等 ACK 一直狂发数据，UART 硬件 FIFO 瞬间溢出丢包！此外擦写前还得喂饱独立看门狗 IWDG，否则擦 128KB 扇区耗时超过看门狗周期会直接把板子咬复位！\n\n若真的必须在擦 Flash 期间保持高频中断响应，只能把相关 ISR 和向量表搬到 SRAM 里运行。"
     },
     {
-      "id": "nh-015",
-      "category": "单片机",
+      "id": "v2-mcu-fls-3",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
-      "difficulty": 1,
+      "difficulty": 3,
       "tags": [
-        "PWM",
-        "CCR",
-        "占空比"
+        "Flash",
+        "断电保护",
+        "Bootloader",
+        "防变砖"
       ],
-      "question": "PWM 的占空比由哪个寄存器调节？",
+      "question": "你的天气时钟 Bootloader 支持“升级中途断电后重新上电仍可再次进入引导区完成升级，不会变砖”。在以下几种 Flash 擦写与升级标志更新顺序中，唯一能严格保证任意时刻断电都不变砖的是？",
       "options": [
         {
           "key": "A",
-          "text": "CCR 比较寄存器"
+          "text": "直接把新 APP 覆盖写进旧 APP 扇区而不擦标志，靠重启后自动跳转到 `0x08010000` 检验能否跑通"
         },
         {
           "key": "B",
-          "text": "ARR 重装载寄存器"
+          "text": "先擦除/清除 APP 固件完整标志 → 擦除并逐包写入 APP 区 → 整包 CRC 校验通过后再写“固件完整标志”"
         },
         {
           "key": "C",
-          "text": "PSC 预分频寄存器"
+          "text": "先提前写入“固件完整标志” → 再擦除旧 APP 扇区 → 逐包写入新 APP 并校验每包 ACK"
         },
         {
           "key": "D",
-          "text": "CNT 计数寄存器"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么**：CNT 不断与 CCR 比较，匹配时输出翻转，CCR 在周期内的位置就决定高电平持续比例。\n\n**怎么做到**：占空比 = CCR/(ARR+1)（模式不同极性相反），改 CCR 即改占空比，无需改频率。\n\n**类比**：在固定长度的时间条上，CCR 是高/低电平的分界点，移动分界点就改变比例。\n\n**STM32 对应**：呼吸灯、电机调速、电源闭环都靠实时更新 CCR 实现。\n\n**易错点**：ARR 定周期、PSC 定频率、CNT 是运行值，只有 CCR 决定占空比。"
-    },
-    {
-      "id": "nh-016",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "输入捕获",
-        "定时器",
-        "测量"
-      ],
-      "question": "输入捕获模式主要用来测量什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "给 CPU 提供时钟"
-        },
-        {
-          "key": "B",
-          "text": "测外部信号频率和脉宽"
-        },
-        {
-          "key": "C",
-          "text": "直接输出 PWM 波形"
-        },
-        {
-          "key": "D",
-          "text": "控制 GPIO 上下拉"
+          "text": "先擦除 Bootloader 扇区写新引导 → 再擦 APP 扇区 → 写完新 APP 后写入完整标志"
         }
       ],
       "answer": "B",
-      "explanation": "**为什么需要**：要测外部脉冲的频率、周期、占空比，软件轮询 GPIO 既不准又耗 CPU，硬件捕获可在边沿瞬间锁存计数值。\n\n**怎么做到**：选定边沿触发，硬件把当前 CNT 锁进 CCR 并可中断，两次相邻捕获差值即周期，结合定时器频率换算频率/脉宽。\n\n**类比**：像秒表在每次过线时自动记下时间，差值就是用时，不用人盯着表。\n\n**STM32 对应**：超声波回波脉宽、转速脉冲、红外解码常用输入捕获；配合两个通道可同时测周期和占空比。\n\n**易错点**：它是“输入”测量，不输出 PWM；不改 GPIO 上下拉，也不提供时钟。"
+      "explanation": "把“任意一条指令处突然拔电源”当成终极测试条件，反推一遍状态机就一清二楚：\n1. Bootloader 本身（前 64KB）升级期间**绝不自擦**（D 拔电直接变砖），每次上电硬件必然先稳稳进 Bootloader；\n2. 进入升级写新固件前，**第一步先清掉旧的“APP 完整标志”**（或置为“升级中”），然后再去擦除/烧写 APP 扇区；\n3. 直到 375KB 固件全部收完、**整包 CRC 校验 100% 通过后，最后一步才把“固件完整标志”写回 Flash**！\n这样无论在擦除中、写到一半、还是最后一包前突然断电，重启后 Bootloader 一查“完整标志无效”，绝不会盲目跳进残缺 APP，而是老老实实留在引导区等待上位机重新升级，彻底杜绝变砖！\n\nC 和 A 在写到一半断电后，旧的“完整标志”还在，重启时 Bootloader 以为 APP 完好无损一头跳进半截代码里直接锁死变砖。"
     },
     {
-      "id": "nh-017",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "编码器",
-        "定时器",
-        "电机"
-      ],
-      "question": "定时器的编码器接口模式能直接做什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "给编码器供电"
-        },
-        {
-          "key": "B",
-          "text": "输出互补 PWM 波形"
-        },
-        {
-          "key": "C",
-          "text": "自动产生 ADC 触发"
-        },
-        {
-          "key": "D",
-          "text": "据两相脉冲计数并判方向"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要**：正交编码器输出 A/B 两相，靠相位差判方向、脉冲数算位移，软件解码要响应大量边沿，硬件模式可自动处理。\n\n**怎么做到**：定时器把 A/B 相接 TI1/TI2，根据电平变化自动增减 CNT，正转加、反转减，读 CNT 即相对位置。\n\n**类比**：像一个自动里程表，往前走数字加、后退减，不用人逐个记步子。\n\n**STM32 对应**：电机速度/位置闭环、滚轮、旋钮都用编码器模式，配合 ARR 自动回绕处理溢出。\n\n**易错点**：它是计数/判方向，不输出 PWM 也不触发 ADC，更不负责供电。"
-    },
-    {
-      "id": "nh-018",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "互补PWM",
-        "死区",
-        "电机"
-      ],
-      "question": "高级定时器驱动半桥，为什么要插入死区时间？",
-      "options": [
-        {
-          "key": "A",
-          "text": "降低 PWM 占空比"
-        },
-        {
-          "key": "B",
-          "text": "提高 PWM 输出频率"
-        },
-        {
-          "key": "C",
-          "text": "防止上下桥臂直通短路"
-        },
-        {
-          "key": "D",
-          "text": "减少 Flash 占用"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么危险**：开关管开通/关断有延迟，若上管还没完全关、下管就开，上下桥臂会同时导通，电源经两管直接短路，瞬间大电流烧毁器件。\n\n**怎么做到**：在两路互补 PWM 切换处都关断一小段（死区），确保一个彻底关断后另一个才开，死区时长按器件开关特性设置。\n\n**类比**：像电梯门，确认一边完全关好再开另一边，留出安全间隔，不能两扇同时对开。\n\n**STM32 对应**：高级定时器 TIM1/TIM8 才有互补通道和可编程死区，是电机驱动、开关电源的必备功能。\n\n**易错点**：死区不提高频率、不调占空比、不省 Flash，唯一目的是防直通；设太长会增加失真和损耗。"
-    },
-    {
-      "id": "nh-019",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "重复计数器",
-        "高级定时器",
-        "RCR"
-      ],
-      "question": "高级定时器的重复计数器 RCR 作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "提高计数的主频"
-        },
-        {
-          "key": "B",
-          "text": "自动重装 CCR 的值"
-        },
-        {
-          "key": "C",
-          "text": "每 N 次溢出才进更新事件"
-        },
-        {
-          "key": "D",
-          "text": "重复输出同一 PWM 波"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要**：PWM 频率很高时，每次溢出都进更新中断会频繁打断 CPU；想每若干周期才更新一次参数，就用 RCR 分频更新事件。\n\n**怎么做到**：RCR 设定后，要累计 N 次计数周期才产生一次更新事件/中断，PWM 照常输出，只是更新事件被分频。\n\n**类比**：像每转满 N 圈才响一次铃，而不是每圈都响。\n\n**STM32 对应**：电机控制里周期性批量刷新占空比、降低中断频率常用 RCR，只有高级定时器具备。\n\n**易错点**：它不重复 PWM 波形（PWM 一直在跑），也不重装 CCR 或提主频，只控制更新事件频率。"
-    },
-    {
-      "id": "nh-020",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "定时器",
-        "更新中断",
-        "中断"
-      ],
-      "question": "定时器更新中断在什么时候触发？",
-      "options": [
-        {
-          "key": "A",
-          "text": "写入 ARR 时"
-        },
-        {
-          "key": "B",
-          "text": "计数器溢出重装时"
-        },
-        {
-          "key": "C",
-          "text": "每次 GPIO 翻转"
-        },
-        {
-          "key": "D",
-          "text": "计数器刚启动时"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么**：更新事件标志计数器走完一个周期（上溢/下溢），此刻触发中断，软件可周期性执行任务或更新参数。\n\n**怎么做到**：使能 UIE 后，CNT 到 ARR 产生 UEV，置 UIF 并跳转更新 ISR，软件清 UIF。\n\n**类比**：像定时器每走完一圈响一次，响的时刻就是重新开始的瞬间。\n\n**STM32 对应**：周期性采样、任务节拍、PWM 参数刷新都挂在更新中断上，是最常用的定时器中断。\n\n**易错点**：启动或写 ARR 不直接触发（除非配置 URS/UG），GPIO 翻转是输出动作不是中断源；触发点是溢出重装。"
-    },
-    {
-      "id": "nh-021",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "低功耗",
-        "功耗",
-        "电池"
-      ],
-      "question": "电池供电设备为什么要设计低功耗模式，不能一直全速运行？",
-      "options": [
-        {
-          "key": "A",
-          "text": "让程序跑更快"
-        },
-        {
-          "key": "B",
-          "text": "增加内存容量"
-        },
-        {
-          "key": "C",
-          "text": "提高 CPU 主频"
-        },
-        {
-          "key": "D",
-          "text": "降低平均电流，延长续航"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要**：CMOS 电路主要在信号翻转时耗电，全速运行电流大，电池容量有限，一直跑很快没电。\n\n**怎么做到**：没事做时让 CPU/外设时钟停下来减少翻转，把平均电流压下去，电池续航 = 容量 / 平均电流。\n\n**类比**：像没人时让电机停转、灯关掉，而不是空转一整宿，省电。\n\n**STM32 对应**：传感器节点、可穿戴设备大部分时间在睡眠，只在采样/上报时短暂唤醒，平均电流可降到微安级。\n\n**易错点**：低功耗是降电流，不提高主频、不增内存，也不提速；全速跑和省电是相反方向。"
-    },
-    {
-      "id": "nh-022",
-      "category": "单片机",
+      "id": "v2-mcu-lpm-1",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
       "difficulty": 2,
       "tags": [
         "低功耗",
         "Sleep",
-        "Stop"
-      ],
-      "question": "Sleep、Stop、Standby 三种模式最核心的区别是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "关闭程度不同，越省电保留越少"
-        },
-        {
-          "key": "B",
-          "text": "名字不同，效果完全一样"
-        },
-        {
-          "key": "C",
-          "text": "只影响 CPU 主频"
-        },
-        {
-          "key": "D",
-          "text": "对应三种不同内核"
-        }
-      ],
-      "answer": "A",
-      "explanation": "**为什么分多档**：不同场景对“唤醒快不快、状态要不要保留、要多省电”要求不同，需要可选择的多级模式。\n\n**怎么做到**：从 Sleep 到 Stop 再到 Standby，关闭的东西越来越多、功耗越来越低，但保留的状态也越来越少、唤醒代价越大。\n\n**类比**：像待机（只暂停屏幕）、休眠（断电但存盘）、关机（全关），越省电恢复越慢、留的东西越少。\n\n**STM32 对应**：要快速响应选 Sleep/Stop，要长期极低功耗选 Standby，按需求选档。\n\n**易错点**：三档效果不同，不是改名；它们是模式不是不同内核，也不只是调主频。"
-    },
-    {
-      "id": "nh-023",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "Sleep",
-        "低功耗",
-        "WFI"
-      ],
-      "question": "Sleep 模式下，CPU 和外设分别是什么状态？",
-      "options": [
-        {
-          "key": "A",
-          "text": "全停，SRAM 丢失"
-        },
-        {
-          "key": "B",
-          "text": "全部全速运行"
-        },
-        {
-          "key": "C",
-          "text": "只有 CPU 运行"
-        },
-        {
-          "key": "D",
-          "text": "CPU 停，外设继续运行"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么这样设计**：只停 CPU 时钟，外设（UART、定时器等）保持运行，事件一来立刻能中断唤醒，唤醒最快、实现最简单。\n\n**怎么做到**：执行 WFI 进入，CPU 停在等待，外设时钟未关，中断产生时立即唤醒并进入 ISR。\n\n**类比**：像人闭眼休息但耳朵还听着，一叫就醒，周围设备照常运转。\n\n**STM32 对应**：等待串口/定时器事件、又要求微秒级响应时常用 Sleep，省电且几乎无唤醒延迟。\n\n**易错点**：Sleep 不停外设、SRAM 不丢；“全停丢数据”是更深模式，不是 Sleep。"
-    },
-    {
-      "id": "nh-024",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
         "Stop",
-        "低功耗",
-        "时钟"
+        "Standby"
       ],
-      "question": "Stop 模式的关键特征是？",
+      "question": "对比 STM32 的三种经典低功耗模式（Sleep 睡眠、Stop 停机、Standby 待机），关于功耗、内存保持与唤醒后程序执行位置的说法，正确的是？",
       "options": [
         {
           "key": "A",
-          "text": "只有 CPU 停，外设照常"
+          "text": "Sleep 仅停内核时钟且任意中断可唤醒；Stop 停主时钟但保留 SRAM/寄存器；Standby 丢 SRAM 唤醒等价复位"
         },
         {
           "key": "B",
-          "text": "SRAM 丢失，等同复位"
+          "text": "Sleep 模式的待机功耗最低（微安级），因为内核和所有外设电源域都已彻底断电关闭"
         },
         {
           "key": "C",
-          "text": "内核继续，仅外设停"
+          "text": "Stop 模式会清空全部 SRAM 数据，唤醒后必须从 `Reset_Handler` 重新加载整个固件再进 `main`"
         },
         {
           "key": "D",
-          "text": "时钟全停，SRAM 仍保留"
+          "text": "Standby 模式可以通过任意串口接收中断或 EXTI 引脚唤醒，且唤醒后直接从 `WFI` 下一条指令继续执行"
         }
       ],
-      "answer": "D",
-      "explanation": "**为什么省电又保留状态**：停掉所有 1.8V 域时钟，CPU 和外设都停，但 SRAM 和寄存器内容靠保持供电维持，唤醒后不用重新初始化。\n\n**怎么做到**：进入前可让电压调节器进低功耗模式，EXTI/RTC 唤醒后先恢复时钟（HSI），再从进入处继续。\n\n**类比**：像房间总电闸关掉、人不动，但桌上的东西原样摆着，来电接着干。\n\n**STM32 对应**：需要较长时间睡眠又不想丢运行状态、重初始化，选 Stop，功耗低于 Sleep。\n\n**易错点**：Stop 是时钟全停（区别于 Sleep 只停 CPU），但 SRAM 不丢（区别于 Standby）。"
+      "answer": "A",
+      "explanation": "把 STM32 三级低功耗按“关掉多少东西”分层记，一辈子忘不掉：\n- **Sleep（睡眠）**：只停 CPU 内核时钟，外设全活，任意中断/事件微秒级瞬间唤醒，从 `WFI/WFE` 下一条接着跑（功耗毫安级）；\n- **Stop（停机）**：关掉 1.2V 域主时钟（HSE/HSI/PLL 全停），但**主供电还在，SRAM 和外设寄存器内容全部保留**，由 EXTI/RTC 等外部事件唤醒，同样从 `WFI` 下一条接着跑（功耗几十微安级）；\n- **Standby（待机）**：彻底关断 1.2V 稳压器，**主 SRAM 和寄存器全丢**（仅备份域 BKP/RTC 靠 VBAT 保活），只能由 WKUP 引脚、RTC 闹钟、IWDG 或 NRST 唤醒，醒来直接等价芯片上电复位从头跑（功耗 1~2 微安级）。"
     },
     {
-      "id": "nh-025",
-      "category": "单片机",
+      "id": "v2-mcu-lpm-2",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
       "difficulty": 3,
       "tags": [
-        "Standby",
         "低功耗",
-        "复位"
+        "Stop模式",
+        "HSI",
+        "PLL",
+        "时钟恢复"
       ],
-      "question": "Standby 模式最省电，代价是？",
+      "question": "一块跑在 168MHz（HSE + PLL）的 STM32F407 节点进入 Stop 模式后，被按键 EXTI 外部中断成功唤醒。唤醒后主循环照常跑起来了，但串口打印全变乱码，原本 1 秒闪一次的 LED 慢得像 10 秒闪一次。最直接的根因是？",
       "options": [
         {
           "key": "A",
-          "text": "仅 CPU 停，外设运行"
+          "text": "按键 EXTI 唤醒后 CPU 会自动降频为 32.768kHz LSI 运行，直到下次硬件复位才恢复"
         },
         {
           "key": "B",
-          "text": "SRAM 丢失，唤醒走复位"
+          "text": "Stop 模式会把内部 Flash 读等待周期永久清零，导致 CPU 每执行一条指令都要停顿等待"
         },
         {
           "key": "C",
-          "text": "唤醒后从原代码继续"
+          "text": "Stop 模式唤醒后系统时钟硬件默认切回内部 16MHz HSI 且 PLL 保持关闭，未重新配置时钟树"
         },
         {
           "key": "D",
-          "text": "寄存器全部保留"
+          "text": "Stop 模式丢失了 SRAM 中存放的波特率变量，导致唤醒后串口分频系数全部归零"
         }
       ],
-      "answer": "B",
-      "explanation": "**为什么最省电**：1.8V 域彻底断电，SRAM 和大部分寄存器丢失，只有备份域、WKUP 引脚、RTC 等少量电路工作，电流最低。\n\n**代价**：唤醒等同于上电复位，程序从复位向量重新跑，之前的运行状态除备份域外都没了。\n\n**类比**：像关机而非休眠，再开机要重新启动，好处是几乎不耗电。\n\n**STM32 对应**：长期待机、靠按键/RTC 唤醒且不依赖现场状态的产品用 Standby，需要保留的数据先放备份寄存器。\n\n**易错点**：唤醒走复位不是继续执行；寄存器不保留（备份域除外），这是它和 Stop 的根本区别。"
+      "answer": "C",
+      "explanation": "这是 STM32 低功耗实战排名第一的必踩神坑！进入 Stop 模式时硬件会自动关闭 HSE 和 PLL 省电；当 EXTI/RTC 把芯片从 Stop 叫醒时，CPU 为了快速启动，**硬件强制把系统时钟切回内部 HSI（F407 为 16MHz，F103 为 8MHz），并不会自动帮你重启 HSE 和 PLL**！此时外设（UART 波特率除数 `BRR`、定时器 `PSC/ARR`）还按原来 168MHz 算出来的配置在跑，实际主频暴跌 10.5 倍，串口波特率瞬间偏离 10 倍变成一堆乱码，1 秒定时拉长成 10.5 秒！修法铁律：**退出 Stop 模式的下一行代码，必须立刻重新调用 `SystemClock_Config()` 恢复 HSE + PLL**。"
     },
     {
-      "id": "nh-026",
-      "category": "单片机",
+      "id": "v2-mcu-lpm-3",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
-      "difficulty": 2,
+      "difficulty": 3,
       "tags": [
+        "低功耗",
         "WFI",
-        "WFE",
-        "低功耗"
+        "SysTick",
+        "伪睡眠",
+        "排错"
       ],
-      "question": "进入低功耗等待的 WFI、WFE 两条指令，区别在唤醒机制？",
+      "question": "在 STM32 裸机程序里，想在无事可做时调用 `__WFI()` 进入 Stop 模式深度省电，但在示波器上看电流刚掉下去不到 1ms 就立刻被唤醒弹回来，根本睡不着。排查后确认外部按键和外设都没触发，最隐蔽的罪魁祸首是？",
       "options": [
         {
           "key": "A",
-          "text": "WFI 靠中断，WFE 靠事件"
+          "text": "STM32 硬件规定 Stop 模式最长只能持续 1ms，到期后硬件会强制触发看门狗唤醒芯片"
         },
         {
           "key": "B",
-          "text": "都只能靠复位来唤醒"
+          "text": "进入 Stop 前忘记关闭或挂起 1ms 周期的 SysTick 中断（及未清残留 EXTI 挂起位），瞬间把芯片叫醒"
         },
         {
           "key": "C",
-          "text": "两者之间完全没区别"
+          "text": "进入 Stop 模式只能用 `__WFE()` 指令，使用 `__WFI()` 在 Cortex-M4 上只支持 Sleep 无法进 Stop"
         },
         {
           "key": "D",
-          "text": "WFI 靠事件，WFE 靠中断"
+          "text": "因为 `main()` 函数里开了 `while (1)` 循环导致芯片在执行 `__WFI()` 前自动跳出了低功耗"
         }
       ],
-      "answer": "A",
-      "explanation": "**为什么两种机制**：WFI（Wait For Interrupt）等任何中断唤醒；WFE（Wait For Event）等事件，可由中断或其他处理器/外设通过 TXEV/事件信号触发，还受 1 位事件寄存器影响，适合多核/信号同步。\n\n**怎么做到**：执行后内核挂起，对应条件满足时唤醒；WFE 若事件寄存器已置位会立即清位并继续，不必真睡。\n\n**类比**：一个等“电话铃”，一个等“信号旗”，来源不同。\n\n**STM32 对应**：裸机中断驱动用 WFI，简单事件等待/多核通信可用 WFE。\n\n**易错点**：两者有明确区别，不是同名；唤醒源不是只能复位，C 把对应关系说反了。"
+      "answer": "B",
+      "explanation": "很多工程师在 HAL 工程里调 `HAL_PWR_EnterSTOPMode()` 后发现板子根本没睡着，九成都是被 **1ms 的 SysTick 中断**或者**进睡眠前没清掉的挂起中断标志（Pending Bit）**瞬间叫醒了！HAL 库初始化时默认把 1ms 的 `SysTick` 开着，哪怕是进 Stop（尤其在先误进了 Sleep 或有中断刚挂起的一瞬间），只要 NVIC 里有挂起的中断请求，`__WFI()` 就会当场跳过睡眠直接醒来！因此标准进 Stop 流程前务必先调 `HAL_SuspendTick()` 暂停 SysTick、清干净外设与 EXTI 的 Pending 标志位，唤醒恢复时钟后再调 `HAL_ResumeTick()`。"
     },
     {
-      "id": "nh-027",
-      "category": "单片机",
+      "id": "v2-mcu-wdg-1",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
       "difficulty": 2,
       "tags": [
-        "唤醒源",
+        "看门狗",
+        "IWDG",
+        "WWDG",
+        "时钟源"
+      ],
+      "question": "对比 STM32 的独立看门狗（IWDG）和窗口看门狗（WWDG），关于时钟源、触发条件与适用场景的对比，完全准确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "WWDG 使用独立 LSI 时钟且可以在 Stop 模式下继续运行；IWDG 挂在 APB1 上，一旦主时钟停振就失效"
+        },
+        {
+          "key": "B",
+          "text": "WWDG 喂狗越频繁越安全，只要在计数器归零前任意时刻提前喂狗就绝不会触发系统复位"
+        },
+        {
+          "key": "C",
+          "text": "IWDG 用独立内部低速 LSI 时钟（主时钟挂了仍能复位）；WWDG 用 APB1 时钟且要求在上下窗口内喂狗防跑飞过快"
+        },
+        {
+          "key": "D",
+          "text": "IWDG 一旦启动可以在运行期间随时通过软件清零控制寄存器关闭，适合需要进入 Stop 模式的低功耗节点"
+        }
+      ],
+      "answer": "C",
+      "explanation": "两只“狗”各司其职：\n- **IWDG（独立看门狗）**：靠独立的内部约 32kHz/40kHz LSI RC 时钟驱动，哪怕外部晶振被静电打停、主时钟完全死掉，它照样能把芯片咬复位；注意 **IWDG 一旦开启，除了芯片复位外软件无法关闭**（D 错，这也是用 IWDG 配合超长 Stop 睡眠时的经典矛盾点，需靠 RTC 定时醒来喂狗或配置选项字节冻结 Stop 下 IWDG）；\n- **WWDG（窗口看门狗）**：挂在 APB1 时钟上，既有**下窗口**（不能太晚，防死循环）又有**上窗口**（不能太早喂，B 错！防程序跑飞意外落进一个不停喂狗的小循环里），且在快咬人前还能产生一次“早期唤醒中断 EWI”让你抢救保存关键故障现场日志。"
+    },
+    {
+      "id": "v2-mcu-wdg-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "看门狗",
+        "假活",
+        "定时器中断",
+        "FreeRTOS",
+        "架构设计"
+      ],
+      "question": "某 STM32 + FreeRTOS 设备的网络任务和采集任务因为死锁已经彻底卡死，但开启了独立看门狗 IWDG 却始终没有复位重启设备。审查代码发现喂狗语句 `HAL_IWDG_Refresh(&hiwdg)` 写在了 100ms 的 `TIM2_IRQHandler` 定时器中断里。导致“假活”不复位的根因及正确架构是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "因为 `TIM2` 中断优先级太低导致喂狗函数没执行，把 `TIM2` 设为最高优先级 0 就能让看门狗正常检测死锁"
+        },
+        {
+          "key": "B",
+          "text": "独立看门狗在 FreeRTOS 环境下只能由空闲任务（Idle Task）自动喂狗，任何用户任务或中断都不能操作 IWDG"
+        },
+        {
+          "key": "C",
+          "text": "因为 IWDG 硬件限制单次超时最长只有 10ms，100ms 喂一次早就失效进入了保护旁路模式"
+        },
+        {
+          "key": "D",
+          "text": "任务死锁不影响硬件定时器中断照常触发，中断无脑喂狗掩盖了业务卡死；应由各核心任务上报心跳位，统一在监控任务汇总喂狗"
+        }
+      ],
+      "answer": "D",
+      "explanation": "这是嵌入式面试官极其偏爱的“看你有没有真实产品经验”的架构题！把喂狗直接塞进硬件定时中断里等于**自欺欺人**：哪怕主循环或 RTOS 所有业务任务早就因为互斥锁死锁、I2C 死等彻底僵死，只要中断没关，硬件定时器照样每 100ms 准时进来帮着喂狗，设备对外像一块砖头却永远不重启！\n\n正确的多任务看门狗监控架构（软件看门狗 / 任务心跳汇合）：给采集、显示、网络等每个核心任务分配一个事件组 bit（如 bit0/bit1/bit2），各任务每跑完一轮真实业务就置位自己的 bit；由一个低优先级的看门狗监控任务定期检查——**只有所有核心任务的 bit 全部齐了，才清零事件组并真正喂一次硬件 IWDG**！只要任意一个核心任务卡死，标志集不齐就停止喂狗，超时自动硬复位自救。"
+    },
+    {
+      "id": "v2-mcu-wdg-3",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "IWDG",
+        "计算推演",
+        "超时时间",
+        "Bootloader"
+      ],
+      "question": "STM32F407 的 IWDG 时钟源 LSI 标称 `32 kHz`，若配置预分频系数为 `64`（寄存器 PR 对应 ÷64），重装载值 `RLR = 999`。则该看门狗的标称超时时间约为多少秒？",
+      "options": [
+        {
+          "key": "A",
+          "text": "约 `2.0` 秒"
+        },
+        {
+          "key": "B",
+          "text": "约 `1.0` 秒"
+        },
+        {
+          "key": "C",
+          "text": "约 `4.0` 秒"
+        },
+        {
+          "key": "D",
+          "text": "约 `0.5` 秒"
+        }
+      ],
+      "answer": "A",
+      "explanation": "套用看门狗超时公式：`T_out = (Prescaler × (RLR + 1)) / f_LSI = (64 × 1000) / 32000 = 2.0 s`！工程实战别忘了一个隐藏大坑：内部 LSI RC 振荡器精度极差（STM32F407 数据手册标明 LSI 范围高达 **17 kHz ~ 47 kHz**！），当实际 LSI 偏快到 47kHz 时，你以为 2.0 秒的超时实际 **1.36 秒**就会咬人！所以在做 Bootloader 擦写 128KB Flash 扇区（耗时 1~2 秒）前，要么把 IWDG 超时留足 2 倍以上余量（如 4~8 秒），要么在擦每个扇区前都专门喂一次狗。"
+    },
+    {
+      "id": "v2-mcu-boot-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "启动流程",
+        "startup.s",
+        "Reset_Handler",
+        "Cortex-M"
+      ],
+      "question": "STM32F407 上电复位后，从硬件释放复位引脚到进入用户 `main()` 函数之间，标准执行顺序完全正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "硬件从 `0x08000000` 载入 `PC`、从 `0x08000004` 载入 `MSP` → 先执行 `main()` → 退出 `main()` 后再执行 `SystemInit`"
+        },
+        {
+          "key": "B",
+          "text": "芯片上电自动把全部 Flash 拷贝到 SRAM → 直接在 SRAM 中运行 `SystemInit` → 再跳回 Flash 执行 `main()`"
+        },
+        {
+          "key": "C",
+          "text": "`0x08000000` 载入 `MSP`、`+4` 载入 `PC` → `Reset_Handler` → `SystemInit` → 搬 `.data` 清 `.bss` → `main`"
+        },
+        {
+          "key": "D",
+          "text": "硬件直接从 `0x08000000` 取指执行 `main()` 函数 → 在 `main()` 里才初始化 `MSP` 栈指针并清空 `.bss` 段"
+        }
+      ],
+      "answer": "C",
+      "explanation": "这是面试必考的“从上电到 `main()` 发生了什么”全景链路，建议背得滚瓜烂熟：\n1. 根据 `BOOT0/BOOT1` 引脚电平，将对应启动介质（正常为主 Flash `0x08000000`）别名映射到 `0x00000000`；\n2. 硬件自动从地址 `0x00000000` 读第一个字送入主栈指针 **`MSP`**，从 `0x00000004` 读第二个字送入 **`PC`**（即 `Reset_Handler`）；\n3. `Reset_Handler`（位于 `startup_stm32f407xx.s`）先调用 `SystemInit()` 配置基础时钟/FPU/向量表；\n4. 调用 C 运行时入口 `__main`（Keil）或启动汇编循环（GCC）：把 `.data` 初值从 Flash 搬到 SRAM、把 `.bss` 整段清零，初始化库环境；\n5. 最后才正式跳入你写的 `main()`！"
+    },
+    {
+      "id": "v2-mcu-boot-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "启动模式",
+        "BOOT0",
+        "ISP",
+        "硬件电路"
+      ],
+      "question": "在 STM32 硬件单板调试中，正常运行时把 `BOOT0` 拉低到 GND（主 Flash 启动）。当需要通过芯片出厂自带的串口/USB 引导程序（System Memory ISP）救砖烧录固件时，上电瞬间的 `BOOT0` 与 `BOOT1` 电平应如何配置？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`BOOT0 = 1, BOOT1 = 1`（从芯片出厂固化的 System Memory 系统存储器启动）"
+        },
+        {
+          "key": "B",
+          "text": "`BOOT0 = 1, BOOT1 = 0`（从芯片出厂固化的 System Memory 系统存储器启动）"
+        },
+        {
+          "key": "C",
+          "text": "`BOOT0` 悬空浮空、`BOOT1 = 0`，芯片自动检测串口是否有上位机握手信号"
+        },
+        {
+          "key": "D",
+          "text": "`BOOT0 = 0, BOOT1 = 1`（从片内 SRAM 启动）"
+        }
+      ],
+      "answer": "B",
+      "explanation": "记住 STM32 经典的三态启动表（硬件仅在复位释放后的第 4 个 `SYSCLK` 上升沿锁存 `BOOT0/BOOT1`）：\n- `BOOT0 = 0`（`BOOT1` 任意 `X`）：**主 Flash 存储器**（正常跑程序）；\n- `BOOT0 = 1, BOOT1 = 0`：**System Memory**（ST 出厂写死在 ROM 里的官方 Bootloader，支持串口/USB DFU/I2C/CAN 救砖烧录，哪怕把 SWD 引脚配错成普通 GPIO 锁死了也能救回来！）；\n- `BOOT0 = 1, BOOT1 = 1`：**内置 SRAM**（调试专用）。\n注意 C 项悬空是大忌——单板上 `BOOT0` 必须加 10kΩ 下拉电阻，否则悬空受干扰偶尔误进 System Memory 表现为“板子偶发不开机”。"
+    },
+    {
+      "id": "v2-mcu-boot-3",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "启动流程",
+        "FPU",
+        "SystemInit",
+        "HardFault"
+      ],
+      "question": "在 STM32F407（Cortex-M4F，带硬件单精度 FPU）的 Keil 工程中勾选了 `Use Single Precision FPU`，但自己精简 `startup.s` 时不小心删掉了 `SystemInit()` 里开启 `SCB->CPACR |= ((3UL << 20) | (3UL << 22))` 的代码。上电后只要一运行到第一句浮点运算（如 `float t = raw * 0.01f;`），立刻触发 HardFault（`CFSR.NOCP = 1`）。根因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "M4F 复位后 FPU（CP10/11）默认关闭，未开权限执行浮点指令触发 `NOCP`"
+        },
+        {
+          "key": "B",
+          "text": "`CFSR.NOCP` 表示 Flash 校验和错误，说明浮点常数表烧录时发生了比特翻转"
+        },
+        {
+          "key": "C",
+          "text": "STM32F407 的硬件 FPU 必须在开启 FreeRTOS 调度器之后才能使能，裸机阶段禁止执行浮点指令"
+        },
+        {
+          "key": "D",
+          "text": "因为 `0.01f` 默认按双精度 `double` 编译，而 F407 硬件只支持单精度导致指令解码失败"
+        }
+      ],
+      "answer": "A",
+      "explanation": "把你简历里的“Cortex-M 异常模型与 HardFault 定位（CFSR/HFSR）”和芯片启动流程无缝串起来！Cortex-M4F 上电后为了省电，协处理器 **CP10 和 CP11（也就是硬件 FPU）默认关闭**。编译器因为你勾选了硬件 FPU，直接生成了 `VMUL.F32` 等 VFP 浮点指令；CPU 一执行发现 FPU 没打开，立刻抛出 **UsageFault** 并在 `CFSR` 里把 **`NOCP`（No Coprocessor）** 位置 1（由于默认未单独使能 UsageFault，直接升级成 HardFault）！以后用 pyOCD 抓到 `CFSR` 里 `NOCP=1`，一秒就能定位到 FPU 没开（在 `SystemInit()` 里把 `SCB->CPACR` 的 bit[23:20] 全置 1 赋予全权访问即可）。"
+    },
+    {
+      "id": "v2-mcu-rtos-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "FreeRTOS",
+        "任务调度",
+        "抢占",
+        "时间片"
+      ],
+      "question": "在 FreeRTOS 默认配置（`configUSE_PREEMPTION = 1` 且 `configUSE_TIME_SLICING = 1`）下，关于任务优先级与调度规则，下列说法完全正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "只要高优先级任务不主动调用 `vTaskDelay()`，同优先级的其他就绪任务就永远无法获得 CPU 运行机会"
+        },
+        {
+          "key": "B",
+          "text": "FreeRTOS 与 NVIC 保持一致，任务优先级数值 0 为最高优先级，空闲任务 Idle 优先级为 `configMAX_PRIORITIES`"
+        },
+        {
+          "key": "C",
+          "text": "处于挂起态（Suspended）的任务在等待的队列收到新数据后，会被内核自动唤醒切回就绪态"
+        },
+        {
+          "key": "D",
+          "text": "FreeRTOS 任务优先级数值越大优先级越高（与 NVIC 刚好相反）；高优先级就绪任务可立即抢占低优先级，同优先级按时间片轮转"
+        }
+      ],
+      "answer": "D",
+      "explanation": "嵌入式笔面试最爱故意混淆的两个优先级方向：**NVIC 中断优先级数字越小越高（0 最高），而 FreeRTOS 任务优先级数字越大越高（0 是最低的 Idle 空闲任务优先级）**！记住这个反差绝不丢分。此外，开启时间片轮转时，**同优先级**的多个就绪任务会在每次 SysTick 节拍时轮流切跑（故 A 错）；而**阻塞态（Blocked）**和**挂起态（Suspended）**的本质区别在于：阻塞态是在等超时或信号量/队列事件，条件一到自动醒来；挂起态是被 `vTaskSuspend()` 强制冻结，**不响应任何超时或队列事件**，只能靠别人显式调用 `vTaskResume()` 解冻（故 C 错）。"
+    },
+    {
+      "id": "v2-mcu-rtos-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "FreeRTOS",
+        "vTaskDelay",
+        "vTaskDelayUntil",
+        "周期控制"
+      ],
+      "question": "在你的 STM32F407 FreeRTOS 天气时钟中，想让按键扫描或传感器采集任务**严格每隔 50ms** 执行一次，即使某轮任务主体代码实际耗时在 2ms~12ms 之间波动，也要求长期节拍不累积漂移。应选用哪个延时 API，为什么？",
+      "options": [
+        {
+          "key": "A",
+          "text": "选用 `vTaskDelay(pdMS_TO_TICKS(50))`，它会自动扣除任务主体执行耗时来保证绝对 50ms 周期"
+        },
+        {
+          "key": "B",
+          "text": "选 `vTaskDelayUntil`，按绝对时间基准推进，彻底消除任务耗时波动引起的周期漂移"
+        },
+        {
+          "key": "C",
+          "text": "在任务循环里用 `HAL_Delay(50)`，因为硬件定时比 FreeRTOS 软件节拍更精确且能释放 CPU"
+        },
+        {
+          "key": "D",
+          "text": "两者完全等价，唯一区别是 `vTaskDelayUntil` 只能用于优先级大于 5 的任务"
+        }
+      ],
+      "answer": "B",
+      "explanation": "把相对延时和绝对延时的时间轴画出来一眼秒懂：\n- `vTaskDelay(50)` 是**相对延时**——从调用这一刻往后睡满 50ms。如果任务主体干活花了 10ms，那实际周期就变成了 `10 + 50 = 60ms`，每次都会把耗时累积进去越漂越慢；\n- `vTaskDelayUntil(&xLastWakeTime, 50)` 是**绝对周期延时**——它记录上次唤醒的时间点 `T0`，睡到 `T0 + 50ms` 准时醒来并自动更新 `xLastWakeTime += 50ms`！只要任务干活没超过 50ms，不管干活花了 2ms 还是 12ms，唤醒时刻始终死死咬住 `0ms, 50ms, 100ms, 150ms...` 零累积漂移！\n\nC 项是 FreeRTOS 大忌：`HAL_Delay` 是死等轮询，会霸占 CPU 阻止同/低优先级任务运行！"
+    },
+    {
+      "id": "v2-mcu-rtos-3",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "FreeRTOS",
+        "任务饥饿",
+        "空闲任务",
+        "看门狗",
+        "架构"
+      ],
+      "question": "在 FreeRTOS 中，你把独立传感器任务优先级设为 `6`（高于网络任务和空闲任务 Idle）。如果不小心在传感器任务主循环里少写了一个 `vTaskDelay()` 或阻塞等待队列的语句（变成纯空转轮询），会立刻引发什么连锁故障？",
+      "options": [
+        {
+          "key": "A",
+          "text": "任务永不阻塞霸占 100% CPU，低优先级任务与 Idle 全饿死，已删任务栈也无法回收"
+        },
+        {
+          "key": "B",
+          "text": "空闲任务 Idle 拥有最高系统隐藏优先级，绝不会受任何用户高优先级任务空转的影响"
+        },
+        {
+          "key": "C",
+          "text": "FreeRTOS 调度器会在 10 个时间片后自动把高优先级传感器任务降级为 0，确保低优先级任务能跑"
+        },
+        {
+          "key": "D",
+          "text": "传感器任务只占满一个时间片（1ms）就会被硬件强制挂起，不会影响其他低优先级网络任务"
+        }
+      ],
+      "answer": "A",
+      "explanation": "记住 RTOS 实时调度的冷酷铁律：**只要最高优先级的就绪任务不主动放弃 CPU（通过阻塞等待队列/信号量/事件组或调用 `vTaskDelay`），调度器就绝不会把 CPU 让给任何低优先级任务！** FreeRTOS 没有 Linux 那种“公平调度动态降权”（故 C、D 错）。结果优先级 `< 6` 的显示任务、网络任务、按键任务全部死寂，连优先级为 0 的 **Idle 空闲任务**都跑不到——而 FreeRTOS 里调用 `vTaskDelete()` 删掉的任务栈和 TCB 控制块，恰恰是靠 **Idle 任务**负责释放的，Idle 饿死甚至会直接导致内存泄漏！写 RTOS 任务第一铁律：每个高优先级任务的主循环里必须有**明确的阻塞点**。"
+    },
+    {
+      "id": "v2-mcu-ipc-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "FreeRTOS",
+        "消息队列",
+        "值拷贝",
+        "架构优化"
+      ],
+      "question": "在你的 FreeRTOS 天气时钟中，你排查出“工作队列被 ESP32 网络 HTTP 请求长时间占用，导致 AHT20 传感器采集最大延迟 12 秒”，并通过“拆分独立传感器任务（优先级 6 / 栈 512 words / 队列深度 8）”把最大延迟压降到约 3 秒。关于 FreeRTOS 消息队列的特性及该架构优化，下列说法正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "FreeRTOS 队列只支持传递指针不支持拷贝结构体，因此传感器和网络共用队列时会发生结构体地址覆盖"
+        },
+        {
+          "key": "B",
+          "text": "只要把原工作队列深度从 8 加大到 100，就能彻底消除网络请求阻塞传感器采集的 12 秒延迟"
+        },
+        {
+          "key": "C",
+          "text": "传感器任务优先级高于网络任务后，即使两者仍共用同一条工作队列也能自动跳过排在前面的网络任务"
+        },
+        {
+          "key": "D",
+          "text": "队列默认**值拷贝**；快慢业务共用单工作队列会队头阻塞，应按实时性拆独立任务"
+        }
+      ],
+      "answer": "D",
+      "explanation": "直接把你的简历王牌优化案例升华成标准 RTOS 架构考点！\n1. FreeRTOS 队列默认是**值拷贝**（把结构体字节拷进队列内部环形内存，发完发送方的局部变量即可复用，大块数据才手动传指针+静态池避免大拷贝）；\n2. 原先所有软件定时器都把“发 HTTP 请求（耗时几秒~十几秒）”和“读 AHT20（仅几十毫秒）”往同一条 FIFO 工作队列里扔、由同一个工作任务串行消费——一旦网络卡住 12 秒，排在后面的采集工作项根本轮不到执行（典型的 **Head-of-Line 队头阻塞**），加大队列深度（B 错）只会让排队更长、延迟更惨！拆分出高优先级独立传感器任务和独立队列后，即使网络任务在等 ESP32 回复阻塞着，传感器任务也能毫秒级抢占执行，延迟断崖式下降！"
+    },
+    {
+      "id": "v2-mcu-ipc-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "FreeRTOS",
+        "互斥量",
+        "二值信号量",
+        "优先级翻转"
+      ],
+      "question": "在多任务共享同一条 I2C 总线（如任务 H 高优先级读紧急传感器、任务 L 低优先级读普通传感器、任务 M 中优先级做屏幕 UI 渲染）时，必须用 **互斥量（Mutex）** 而不能用 **二值信号量（Binary Semaphore）** 来保护总线。最核心的底层机制差异是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "互斥量内置**优先级继承**机制：当 H 等 L 持有的锁时，内核临时把 L 优先级抬升到 H，防止被 M 抢占造成无界优先级翻转"
+        },
+        {
+          "key": "B",
+          "text": "二值信号量只能被释放一次且不能循环使用，而互斥量支持反复获取与释放"
+        },
+        {
+          "key": "C",
+          "text": "互斥量在获取失败时采用关中断忙等自旋，比二值信号量阻塞切换响应快得多"
+        },
+        {
+          "key": "D",
+          "text": "互斥量可以直接在 DMA 完成中断里调用 `xSemaphoreGiveFromISR()` 释放，而二值信号量禁止在中断中使用"
+        }
+      ],
+      "answer": "A",
+      "explanation": "“优先级翻转 + 优先级继承”是 RTOS 面试 100% 必问之王！还原现场：低优先级 L 先拿了 I2C 锁 → 高优先级 H 醒来也要用 I2C，被阻塞等 L 放锁 → 此时中优先级 M（压根不用 I2C，比如渲染界面）就绪了，因为 M 优先级高于 L，直接把 L 抢占挤到一边！结果变成了 **M 压着 L、L 拖着 H**，最高优先级的 H 反而被中优先级 M 无限期拖死，这就是**无界优先级翻转**（当年火星探路者号就栽在这上面）！\n\n使用 **Mutex 互斥量**时，内核发现高优先级 H 在等 L 的锁，立刻临时把 L 的优先级**继承抬升到和 H 一样高**，M 再也抢不动 L，L 迅速读完 I2C 放锁恢复原优先级，H 立刻接手！顺带牢记 **D 选项是个超级反置考点**：正是因为互斥量有“持有者所有权 + 优先级继承”，**FreeRTOS 严禁在 ISR 中使用互斥量**！中断到任务的事件同步（如你 SPI2+DMA1 完成通知显示任务）必须用**二值信号量**或**任务通知**！"
+    },
+    {
+      "id": "v2-mcu-ipc-3",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "FreeRTOS",
+        "队列",
+        "传指针",
+        "生命周期",
+        "工程踩坑"
+      ],
+      "question": "在天气时钟工程里，网络任务收到 1KB 的 JSON 报文，不想把 1KB 整块拷贝进队列，于是创建了 `sizeof(char *)` 宽度的指针队列，并在网络任务里写：\n```c\nvoid net_task(void *arg) {\n    char json_buf[1024];\n    while (1) {\n        recv_http(json_buf);\n        char *p = json_buf;\n        xQueueSend(g_msg_q, &p, portMAX_DELAY);\n        // 紧接着下一轮循环马上又开始 recv_http(json_buf)！\n    }\n}\n```\n运行后显示任务经常解析出半截错乱的 JSON，根本原因及正确做法是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "队列仅拷贝了指针地址，消费未完即被下轮覆写；应改用静态多槽池移交所有权"
+        },
+        {
+          "key": "B",
+          "text": "只需把 `char json_buf[1024]` 加上 `static` 修饰移到 `.bss` 段，就能彻底避免被下一轮覆盖"
+        },
+        {
+          "key": "C",
+          "text": "`xQueueSend(g_msg_q, &p, ...)` 传了二级指针 `&p` 语法错误，必须去掉 `&` 直接传 `p` 才能传递指针值"
+        },
+        {
+          "key": "D",
+          "text": "FreeRTOS 队列禁止存放指向任务栈的指针，内核会在入队时把栈地址强制清零为 `NULL`"
+        }
+      ],
+      "answer": "A",
+      "explanation": "传指针过队列是省拷贝的高手招式，但**传指针本质上是移交这块内存的所有权**！上面的代码只分配了**唯一一份** `json_buf`，网络任务把指针扔进队列后，不等显示任务解析完，下一轮循环立刻又往同一个 `json_buf` 里覆盖写新数据，两边疯狂踩同一块内存（即便加上 `static` 移到 `.bss`，依然只有一份缓冲，照样覆盖，故 B 错）！正确做法是开一个 **N 槽静态内存池**（或 `free_q` + `ready_q` 双队列零拷贝循环）：生产者从空闲池拿一个空闲槽填数据 → 指针送进队列 → 消费者解析完后把槽归还空闲池！\n\n注意 **C 选项也是极高频笔试语法坑**：`xQueueSend` 的第二个参数是“指向待拷贝项的指针”，当队列元素本身是 `char *` 时，必须传 `&p`（把 `p` 里存的 4 字节地址拷进队列）！如果漏掉 `&` 直接传 `p`，队列会把 `json_buf` 的前 4 个字符（比如 `\"{\"te\"`）当成一个 4 字节指针拷进去，消费者一解引用立刻 HardFault！"
+    },
+    {
+      "id": "v2-mcu-bpri-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "FreeRTOS",
+        "BASEPRI",
+        "中断优先级",
+        "FromISR"
+      ],
+      "question": "在 STM32F407 + FreeRTOS 工程中，配置了 NVIC 分组 4（抢占优先级 `0~15`），且 `FreeRTOSConfig.h` 设定 `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY = 5`。关于外设中断优先级的合法配置，下列说法正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "优先级设为 `0 ~ 4` 的中断在 FreeRTOS 临界区内照样会被屏蔽关闭，无法响应超紧急硬件事件"
+        },
+        {
+          "key": "B",
+          "text": "优先级设为 `5 ~ 15` 的中断不允许使用任何 FreeRTOS API，否则会立刻触发 `configASSERT`"
+        },
+        {
+          "key": "C",
+          "text": "调用 `xSemaphoreGiveFromISR` 的 DMA 中断，其抢占优先级数值必须设为 `0 ~ 4`（逻辑优先级高于 5）"
+        },
+        {
+          "key": "D",
+          "text": "调用 `xSemaphoreGiveFromISR` 的 DMA 中断，其抢占优先级数值必须设为 `5 ~ 15`（逻辑优先级 ≤ 5）"
+        }
+      ],
+      "answer": "D",
+      "explanation": "这是 STM32 + FreeRTOS 移植和排错的**头号核心门槛**，一定把“数值大小”和“优先级高低”彻底刻进 DNA：\n- 设定 `MAX_SYSCALL = 5` 意味着：FreeRTOS 进临界区时把 `BASEPRI` 设为 `5 << 4`，**硬件只屏蔽优先级数值 ≥ 5（逻辑优先级 `5 ~ 15`）的中断**；\n- 因此，**凡是内部调用了 FreeRTOS `FromISR` API 的中断（如你释放二值信号量的 DMA1 中断、串口接收中断），优先级数值必须设在 `5 ~ 15` 之间**！只有归 FreeRTOS 管辖、能在临界区被屏蔽的中断，操作内核链表才不会跟正在跑临界区的任务撞车；\n- 反过来，**优先级数值 `0 ~ 4` 的中断完全不受 FreeRTOS 临界区屏蔽**，拥有真正的零抖动硬实时响应（适合电机 FOC、高频编码器捕获），但代价比铁律更硬：**`0 ~ 4` 级中断里严禁调用任何 FreeRTOS API**（否则直接踩烂内核就绪表或触发 `vPortValidateInterruptPriority` 断言死机）！"
+    },
+    {
+      "id": "v2-mcu-bpri-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "FreeRTOS",
+        "断言",
+        "NVIC",
+        "CubeMX",
+        "排错"
+      ],
+      "question": "在 STM32CubeMX 里新加了一个外部中断回调，里面调用了 `xQueueSendFromISR()`，忘记改默认优先级（保持为 `0`），而 `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY = 5`。上电一触发该中断，程序立刻卡死在 `port.c` 的 `configASSERT(ucCurrentPriority >= ucMaxSysCallPriority)` 里。修法是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "直接删掉 `FreeRTOSConfig.h` 里的 `configASSERT` 宏定义，屏蔽掉该检查即可安全稳定运行"
+        },
+        {
+          "key": "B",
+          "text": "把中断里的 `xQueueSendFromISR()` 换成普通 `xQueueSend()` 就能绕过优先级限制"
+        },
+        {
+          "key": "C",
+          "text": "把 `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY` 改成 `0`，让 `BASEPRI = 0` 屏蔽所有中断"
+        },
+        {
+          "key": "D",
+          "text": "把该外部中断的 NVIC 抢占优先级数值调大到 `5 ~ 15` 范围内（如设为 `6`），归入 FreeRTOS 管辖区"
+        }
+      ],
+      "answer": "D",
+      "explanation": "CubeMX 默认新建外设中断时优先级常是 `0`，新手几乎人人都踩过这个卡死在 `vPortValidateInterruptPriority` 的坑！修法很简单：把该中断优先级数值调到 `5 ~ 15` 之间即可。\n\n特别警惕 **C 选项是个超级致命的硬件隐藏陷阱**：在 Cortex-M 硬件手册里，往 `BASEPRI` 写入 `0` 的含义**不是屏蔽 0 级中断，而是“彻底关闭 BASEPRI 屏蔽功能（放行所有中断）”**！所以 `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY` **绝不允许设为 0**！而 A 项删断言掩耳盗铃，放任 0 级中断并发修改内核链表，跑着跑着必现随机 HardFault。"
+    },
+    {
+      "id": "v2-mcu-bpri-3",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "FreeRTOS",
+        "PendSV",
+        "SysTick",
+        "最低优先级"
+      ],
+      "question": "FreeRTOS 要求将 `PendSV`（负责执行任务上下文切换）和 `SysTick` 的中断优先级设置为系统**最低**（在 STM32F407 分组 4 下即数值 `15`）。把 `PendSV` 放在最低优先级的根本设计目的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "确保上下文切换只在所有活跃的硬件外设 ISR 全部执行完毕之后才进行，绝不在中断嵌套中途切走任务"
+        },
+        {
+          "key": "B",
+          "text": "把 `PendSV` 设为最低优先级可以让任务切换完全不消耗任何栈空间，避免压栈保存 R4~R11"
+        },
+        {
+          "key": "C",
+          "text": "因为 Cortex-M4 硬件强制把 `PendSV` 的优先级寄存器焊死为 `15`，软件根本无法修改它"
+        },
+        {
+          "key": "D",
+          "text": "让 `PendSV` 的响应速度达到最高，保证任务切换可以立刻打断正在进行的 DMA 和串口接收中断"
+        }
+      ],
+      "answer": "A",
+      "explanation": "设想一个画面：串口中断正在执行，或者更高优先级的 DMA 中断嵌套在定时器中断里，此时触发了 `portYIELD_FROM_ISR()` 挂起 `PendSV`。因为 `PendSV` 优先级被放在最底层的 `15`，它绝不会打断任何正在跑的外设 ISR（否则会造成极高延迟甚至破坏中断嵌套语义！），而是耐心等所有硬件 ISR 逐一退出、即将返回普通线程态的最后一刻，才顺手通过尾链切入 `PendSV_Handler` 保存旧任务 `R4~R11`、切 `PSP`、恢复新任务上下文！这套设计是 ARM 专门为 RTOS 发明 `PendSV` 异常的灵魂所在。"
+    },
+    {
+      "id": "v2-mcu-heap-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "FreeRTOS",
+        "heap_4",
+        "内存管理",
+        "碎片合并"
+      ],
+      "question": "FreeRTOS 官方提供了 `heap_1` 到 `heap_5` 五种堆管理方案。在 STM32F407 项目中，最常作为默认首选的是哪一种？它最核心的特性是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`heap_4`：支持动态释放并能将物理相邻的空闲内存块自动合并，大幅抑制碎片且确定性较好"
+        },
+        {
+          "key": "B",
+          "text": "`heap_1`：支持动态申请和自由释放，且会自动整理合并碎片，适合长期运行产品"
+        },
+        {
+          "key": "C",
+          "text": "`heap_3`：绕过标准库完全自研无锁算法，可以在中断服务函数里直接调用 `pvPortMalloc`"
+        },
+        {
+          "key": "D",
+          "text": "`heap_2`：能够把多块不连续的物理 RAM（如主 SRAM 和外部 SRAM）拼成一个统一的逻辑堆"
+        }
+      ],
+      "answer": "A",
+      "explanation": "五兄弟一句话全分清，面试被问到秒答：\n- `heap_1`：只分不放（最简最安全，适合上电建好任务永不删除的军工/极简系统）；\n- `heap_2`：支持释放但**不合并相邻空闲块**（容易碎片化，现已基本被 `heap_4` 淘汰）；\n- `heap_3`：只是给标准库 `malloc/free` 套了一层挂起调度器的线程安全壳（非确定性，不可用于 ISR）；\n- **`heap_4`（实战最常用）**：首次适应算法 + **释放时自动合并物理相邻空闲块**，有效缓解碎片；\n- **`heap_5`**：在 `heap_4` 基础上支持把**多段不连续的 RAM**（例如 STM32F407 的 128KB 主 SRAM + 64KB CCM RAM，或者外扩 FSMC SRAM）联合拼成同一个大堆（D 错张冠李戴给了 `heap_2`）。"
+    },
+    {
+      "id": "v2-mcu-heap-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "FreeRTOS",
+        "栈溢出",
+        "水位线",
+        "调试"
+      ],
+      "question": "在你的 STM32F407 天气时钟中，为新拆分的独立传感器任务分配了 `512 words` 栈空间。为了在测试阶段量化评估 512 words 到底够不够用、离爆栈还差多少余量，最标准、低成本的 FreeRTOS 监测手段是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "不断减小任务栈深直到程序随机 HardFault，再把最后一次崩溃时的大小加 4 字节作为发布值"
+        },
+        {
+          "key": "B",
+          "text": "用 `uxTaskGetStackHighWaterMark()` 查历史最小栈余量，并配栈溢出钩子方法 2"
+        },
+        {
+          "key": "C",
+          "text": "在任务里调用 `sizeof(pxCurrentTCB)` 即可实时获取该任务当前已使用的最大栈字节数"
+        },
+        {
+          "key": "D",
+          "text": "查看 Keil 编译生成的 `.map` 文件里的 `ZI-data` 大小，就能直接看到运行期每个任务的真实峰值栈深"
+        }
+      ],
+      "answer": "B",
+      "explanation": "FreeRTOS 创建任务时会把整块任务栈预先刷满固定魔数 **`0xA5`**。调用 `uxTaskGetStackHighWaterMark(taskHandle)` 时，内核从栈底往回扫描还有多少个连续的 `0xA5` 没被踩过，直接告诉你“跑到现在最深的那一刻，栈还剩多少个 words 没用”——这个值越小越危险，一般要求压力测试后仍留有 20%~30% 余量！同时开启 `configCHECK_FOR_STACK_OVERFLOW = 2`（方法 2 检查栈底最后 16 字节的 `0xA5` 哨兵是否被踩脏，比仅查切换瞬间 `SP` 是否越界的方法 1 灵敏得多），一旦踩线立刻进 `vApplicationStackOverflowHook` 打印罪魁祸首任务名。\n\nD 错在 `.map` 只能看到静态全局数组和总堆，看不到动态创建任务的运行期最深调用链；A 极不规范；C 错在 TCB 大小是固定常数。"
+    },
+    {
+      "id": "v2-mcu-heap-3",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "FreeRTOS",
+        "pvPortMalloc",
+        "失败钩子",
+        "健壮性"
+      ],
+      "question": "如果在 STM32F407 上创建第 5 个任务或大队列时，`configTOTAL_HEAP_SIZE` 配得太小导致内部 `pvPortMalloc` 分配失败，而调用者又忘了检查 `xTaskCreate()` 的返回值 `pdPASS`，最容易造成什么隐蔽现象？应如何尽早拦截？",
+      "options": [
+        {
+          "key": "A",
+          "text": "只要开启了 `heap_4`，即使 `configTOTAL_HEAP_SIZE` 耗尽也会自动向片外扩展无限内存"
+        },
+        {
+          "key": "B",
+          "text": "堆耗尽时内核会自动把新任务创建到内部 Flash 扇区里运行，仅导致响应略微变慢"
+        },
+        {
+          "key": "C",
+          "text": "创建失败句柄为 `NULL`，后续发消息必崩溃；须查返回值并开 `MallocFailedHook`"
+        },
+        {
+          "key": "D",
+          "text": "FreeRTOS 会自动压缩其他已存在任务的栈空间腾出内存，确保新任务必然创建成功"
+        }
+      ],
+      "answer": "C",
+      "explanation": "很多新手加完新任务后板子莫名其妙跑飞，查半天发现只是 `FreeRTOSConfig.h` 里的 `configTOTAL_HEAP_SIZE`（CubeMX 默认常只给 15KB！）不够用，最后一个队列创建失败返回了 `NULL`，紧接着中断或别的任务往 `NULL` 队列里 `xQueueSend` 就当场崩溃！工程防线两步走：① 任何 `xTaskCreate`/`xQueueCreate`/`xSemaphoreCreate*` 必检返回值；② 开发阶段把 `configUSE_MALLOC_FAILED_HOOK` 置 1 并实现 `vApplicationMallocFailedHook()`（打日志并原地停机），堆不够的一瞬间就能在调试器里当场抓现行，或者直接对关键核心任务改用静态创建 `xTaskCreateStatic`（编译期就确定 RAM 够不够）。"
+    },
+    {
+      "id": "v2-mcu-tmr-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "FreeRTOS",
+        "软件定时器",
+        "Tmr Svc",
+        "阻塞禁忌"
+      ],
+      "question": "在你的 FreeRTOS 智能天气时钟中，系统用了 5 个软件定时器，并且你在设计中明确做到“定时器回调只投递工作项，由工作队列异步执行 HTTP 请求和采集逻辑，避免定时器服务任务被阻塞”。为什么要严守这条原则？",
+      "options": [
+        {
+          "key": "A",
+          "text": "软件定时器回调实际上运行在硬件 `SysTick` 中断上下文中，一旦阻塞会立刻触发 HardFault"
+        },
+        {
+          "key": "B",
+          "text": "软件定时器守护任务优先级恒为 0，在回调里执行阻塞操作会把整个系统切进 Stop 低功耗模式"
+        },
+        {
+          "key": "C",
+          "text": "FreeRTOS 限制每个软件定时器回调的代码体积不能超过 32 字节，超过会编译报错"
+        },
+        {
+          "key": "D",
+          "text": "所有软件定时器都在单一守护任务 `Tmr Svc` 串行回调，任一阻塞会拖垮其余定时器"
+        }
+      ],
+      "answer": "D",
+      "explanation": "直接命中你简历里的核心架构亮点！很多同学以为每个软件定时器是独立线程，或者误以为回调跑在中断里（A 错——它跑在普通任务上下文 `prvTimerTask` / `Tmr Svc` 里，并不是 ISR！）。事实上全系统所有 5 个软件定时器都挤在**同一个 `Tmr Svc` 守护任务**里排队顺序回调。如果你在天气更新定时回调里直接发阻塞 HTTP 请求（耗时 5 秒），那么按键扫描、时钟走时、屏幕刷新等另外 4 个软件定时器全部被堵死在 `Tmr Svc` 队列里，5 秒内一个都触发不了！所以铁律是：**软件定时器回调绝不调阻塞 API（等待时间必须填 0），只做极短的标志置位或向工作队列非阻塞投递消息**。"
+    },
+    {
+      "id": "v2-mcu-tmr-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "FreeRTOS",
+        "任务通知",
+        "二值信号量",
+        "性能优化"
+      ],
+      "question": "在你的天气时钟里，SPI2+DMA1 刷屏完成中断只唤醒**唯一一个固定的显示任务**。FreeRTOS 官方文档建议这类“单接收者事件同步”可以用**直达任务通知（Direct to Task Notification）**替代二值信号量。它相比二值信号量的主要优势和唯一局限分别是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "优势：自带优先级继承机制可以替代互斥量；局限：必须额外消耗 512 字节堆空间存放通知控制块"
+        },
+        {
+          "key": "B",
+          "text": "优势：可以一键同时广播唤醒多个阻塞等待的任务；局限：唤醒延迟比二值信号量多 1 个 SysTick 周期"
+        },
+        {
+          "key": "C",
+          "text": "优势：支持像消息队列一样缓存 100 条变长结构体；局限：只能在任务之间使用，不能从 DMA 中断里发送"
+        },
+        {
+          "key": "D",
+          "text": "优势：内嵌 TCB 免建对象、更快更省 RAM；局限：仅限一对一通知单个已知任务"
+        }
+      ],
+      "answer": "D",
+      "explanation": "FreeRTOS 从 V8.2 起在每个任务的 TCB 里直接内置了通知值（32 位整数）和通知状态（V10.4 起支持多索引数组）。因为不用绕道独立的信号量控制块链表，从 DMA 完成中断里调 `vTaskNotifyGiveFromISR(dispTaskHandle, &woken)` 直击目标任务 TCB，省掉几十字节堆内存还提速近一半！它的局限也很清晰：**只能一对一（点对点）通知指定任务句柄**，而且如果目标任务同时要等多个不相关事件源，或需要像队列那样缓存多条历史消息、或多个任务同时等一个事件广播（广播用事件组 `EventGroup`），就该用专门的队列/事件组。\n\nC 错在任务通知支持 `FromISR` 且不缓存多条结构体；A 错在它无优先级继承；B 错在它不能一键广播多个任务。"
+    },
+    {
+      "id": "v2-mcu-tmr-3",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "FreeRTOS",
+        "事件组",
+        "多条件同步",
+        "软件看门狗"
+      ],
+      "question": "在天气时钟系统里，你想实现“等 Wi-Fi 联网成功（bit0）、NTP 校时成功（bit1）、AHT20 首读成功（bit2）三个条件**全部满足**后，才切入主界面显示”（或者做多任务看门狗心跳汇合）。哪种 FreeRTOS 原语最契合这种多事件“与/或”组合等待？",
+      "options": [
+        {
+          "key": "A",
+          "text": "互斥量（Mutex，带优先级继承的资源保护锁）"
+        },
+        {
+          "key": "B",
+          "text": "二值信号量（Binary Semaphore，单次事件释放）"
+        },
+        {
+          "key": "C",
+          "text": "单字节消息队列（Queue，长度为 1 的数据缓冲）"
+        },
+        {
+          "key": "D",
+          "text": "事件标志组（Event Group，支持多比特逻辑与等待）"
+        }
+      ],
+      "answer": "D",
+      "explanation": "二值信号量一次只能等 1 个事件；如果用 3 个二值信号量依次 `Take`，不仅逻辑繁琐还容易因为到达顺序不同处理麻烦；而**事件标志组（Event Group）**把多达 24 个（32 位平台）独立事件压缩进一个位图，一条 `xEventGroupWaitBits(eg, BIT0|BIT1|BIT2, pdTRUE, pdTRUE, timeout)` 就能优雅地阻塞等待“全部满足（逻辑与）”或“任意一个满足（逻辑或）”，并且支持**一次性唤醒多个等待同一组比特的任务**（广播能力）！唯一的注意点是：由于事件组唤醒多个任务耗时不确定，从中断里调 `xEventGroupSetBitsFromISR()` 实际上是把操作发给 `Tmr Svc` 守护任务延迟执行的，不是直接在 ISR 里改位图。"
+    },
+    {
+      "id": "v2-mcu-arch-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "RingBuffer",
+        "DMA",
+        "空闲中断",
+        "UART",
+        "零丢包"
+      ],
+      "question": "在 STM32 接收 ESP32 返回的不定长 HTTP/JSON 响应或 Bootloader 变长升级帧时，公认最稳健的高速零丢包软件架构是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "每收到 1 个字节就触发一次 `RXNE` 中断，并在中断服务函数里直接完成整包 CRC32 校验与 Flash 扇区擦写"
+        },
+        {
+          "key": "B",
+          "text": "循环 DMA + IDLE 空闲/半满/全满中断，ISR 快速写 RingBuffer 并唤醒解析任务"
+        },
+        {
+          "key": "C",
+          "text": "在主循环里死等轮询 `USART->SR` 的 `RXNE` 位，每读一字节就立刻做一次 JSON 字符匹配"
+        },
+        {
+          "key": "D",
+          "text": "先关闭串口接收中断，等定时器每 100ms 醒来再连续读取 `USART->DR` 寄存器 256 次"
+        }
+      ],
+      "answer": "B",
+      "explanation": "把外设硬件和软件架构合二为一：**UART 循环 DMA + IDLE 空闲中断 + HT/TC 中断 + RingBuffer + 任务通知/信号量**！原因层层相扣：① DMA 代替 CPU 自动搬运每个字节，彻底消除 115200/921600bps 下每字节进一次中断的高频打断开销；② 一帧数据发完总线上静默 1 个字节时间就会触发 **IDLE 空闲中断**，通过 `DMA_BUF_SIZE - __HAL_DMA_GET_COUNTER(hdma)` 精准算出本次新收了多少字节（搭配 HT/TC 防止超长报文冲爆单次 DMA 缓冲）；③ ISR 里只做极快的 RingBuffer 写入和唤醒任务，把耗时的 JSON 解析、CRC 校验全放到普通任务上下文处理，既不丢字节又不拖垮系统实时性。"
+    },
+    {
+      "id": "v2-mcu-arch-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "传感器排错",
+        "异常降级",
+        "AHT20",
+        "可靠性"
+      ],
+      "question": "在你的 STM32F103 裸机环境监测系统中，面对 AHT20 上电偶发读取失败以及长期运行中的总线瞬时干扰，你设计了“状态位校验 + 初始化重试 + 保留上次有效值并标记数据过期 + 连续失败三次触发告警”机制。相比“读失败直接把温湿度清零上报”或“死循环卡死等待成功”，这套降级设计的核心工程意义是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "连续失败三次才告警是为了跳过芯片上电时的看门狗喂狗流程，降低系统整体功耗"
+        },
+        {
+          "key": "B",
+          "text": "标记数据过期后 STM32 硬件会自动修复断线的 I2C 上拉电阻，无需人工介入维护"
+        },
+        {
+          "key": "C",
+          "text": "保留上次有效值可以让传感器的物理测量精度自动提升 10 倍，彻底省去硬件校准步骤"
+        },
+        {
+          "key": "D",
+          "text": "既防偶发干扰报 0℃ 误警、防死等卡死主循环，又能靠连续失败阈值暴露真故障"
+        }
+      ],
+      "answer": "D",
+      "explanation": "这正是你在简历里极具面试含金量的“产品级可靠性思维”！工业和消费类传感器现场干扰不可避免：如果读错一次直接赋 `0` 上报，恒温控制器可能瞬间误判结冰狂开加热器；如果写成 `while (aht20_read() != 0);` 死等，传感器一旦虚焊整台机器直接变砖！**有限次重试 + 短暂保留有效值（带 stale 过期标记，绝不永久隐瞒）+ 连续 N 次失败升级告警**，把“瞬时抖动容错”与“永久故障可观测”平衡得恰到好处，面试被问项目难点时把这四层排查和降级策略讲出来非常加分。"
+    },
+    {
+      "id": "v2-mcu-arch-3",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "UI状态机",
+        "页面可见性",
+        "竞态",
+        "ST7789"
+      ],
+      "question": "在你的天气时钟三页 UI 交互里，后台传感器任务每 3 秒产生新的温湿度数据并推送给显示任务。如果不做“页面可见性校验”，当用户刚按键从“传感器页”切到“天气预报页”的瞬间，最容易出现什么界面 Bug？",
+      "options": [
+        {
+          "key": "A",
+          "text": "ST7789 屏幕会自动检测画面内容冲突并主动拉低复位引脚重启 STM32"
+        },
+        {
+          "key": "B",
+          "text": "按键切页后后台传感器任务会被 FreeRTOS 自动销毁，再切回传感器页时永远无数据"
+        },
+        {
+          "key": "C",
+          "text": "不校验页面可见性会导致 SPI2 硬件自动切换成 I2C 模式，烧毁 LCD 屏幕背光"
+        },
+        {
+          "key": "D",
+          "text": "延迟到达的温湿度刷新仍直写屏幕坐标，把当前“天气页”局部覆写花屏（数据污染）"
+        }
+      ],
+      "answer": "D",
+      "explanation": "同样呼应你简历里的真实工程细节！多任务异步解耦后，传感器数据更新和用户按键切页是**异步并发**的：用户刚把当前页状态切到 `PAGE_WEATHER` 并刷好了天气界面，消息队列里恰好滞留着一条 50ms 前投递的“局部刷新温湿度数字”事件。如果显示任务不先核对 `if (cur_page == PAGE_SENSOR)` 就直接往 `(x, y)` 坐标局部刷 ST7789 GRAM，就会把温湿度数字硬生生印在天气图标脸上！增加**页面可见性校验 + 所有屏幕绘制严格收口到唯一显示任务（Single Writer）**，既根治跨页数据污染，又省去了多任务抢 SPI2 总线的锁竞争。"
+    },
+    {
+      "id": "v2-mcu-stk-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "SysTick",
+        "FreeRTOS",
+        "HAL_Delay",
+        "时基冲突"
+      ],
+      "question": "在 STM32CubeMX 勾选 FreeRTOS 后，工具会强烈警告“不要让 HAL 库继续使用 SysTick 作为 Timebase Source，请改选 `TIM6`/`TIM7` 等基本定时器”。最根本的工程原因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "FreeRTOS 须置 SysTick 为最低级 15，若高优先级 ISR 调 HAL 超时会死锁，须换 TIMx"
+        },
+        {
+          "key": "B",
+          "text": "STM32F407 的 SysTick 在开启 FreeRTOS 调度器后会被硬件永久关闭，无法再产生任何周期中断"
+        },
+        {
+          "key": "C",
+          "text": "SysTick 是 8 位计数器最大只能计时 255 微秒，根本无法满足 HAL 库 1 毫秒的延时精度要求"
+        },
+        {
+          "key": "D",
+          "text": "HAL 库和 FreeRTOS 共享同一个 SysTick 中断向量会导致链接器报重定义错且绝对无法通过软件共存"
+        }
+      ],
+      "answer": "A",
+      "explanation": "FreeRTOS 强行把 `SysTick` 和 `PendSV` 放在最低优先级（数值 15），防止节拍中断打断实时外设 ISR。但 STM32 HAL 库的大量外设驱动（如 `HAL_I2C_Master_Transmit`、`HAL_FLASH_Program`）内部带超时轮询 `HAL_GetTick()`——如果在某个优先级高于 15 的中断回调（或挂起调度器/进临界区期间）调了依赖 `uwTick` 的函数，而 `uwTick` 又靠最低优先级的 SysTick 递增，SysTick 抢占不进来，`HAL_GetTick()` 永远不变，当场死锁！把 HAL 时基挪给独立的 `TIM6`/`TIM7`（且优先级配高于普通外设中断），FreeRTOS 独占 SysTick，两者彻底互不干扰。\n\nC 错在 SysTick 是 24 位递减计数器；D 错在即使共用也可以在钩子里手调 `HAL_IncTick()`，真正致命的是优先级死锁冲突。"
+    },
+    {
+      "id": "v2-mcu-stk-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "SysTick",
+        "24位递减",
+        "微秒延时",
+        "代码推演"
+      ],
+      "question": "Cortex-M 内核自带的 `SysTick` 是一个 **24 位向下递减**计数器（从 `LOAD` 递减到 `0` 后重载）。假设系统时钟 `168 MHz` 且 SysTick 不分频（直接用 `HCLK = 168 MHz`），单次无溢出能计量的最长延时大约是多少毫秒？",
+      "options": [
+        {
+          "key": "A",
+          "text": "约 `1000` 毫秒（硬件固定上限 1 秒）"
+        },
+        {
+          "key": "B",
+          "text": "约 `99.8` 毫秒（按 24 位上限 `2^24` 计算）"
+        },
+        {
+          "key": "C",
+          "text": "约 `0.39` 毫秒（受限于 16 位上限 65535）"
+        },
+        {
+          "key": "D",
+          "text": "约 `25.5` 秒（按 32 位上限 `2^32` 计算）"
+        }
+      ],
+      "answer": "B",
+      "explanation": "24 位无符号最大值是 `2^24 - 1 = 16,777,215`（`0xFFFFFF`）。在 `168 MHz` 下每拍 `1 / 168 μs`，最大单次装载时间就是 `16,777,216 / 168,000,000 ≈ 0.09986 s ≈ 99.8 ms`！写裸机微秒延时 `delay_us()` 时若不注意这个上限，一次性传 `delay_ms(500)` 直接算 `500 * 168000 = 84,000,000`，早已远远超过 24 位 `LOAD` 寄存器上限被高位截断，延时瞬间彻底失准！因此长延时必须按毫秒循环累加，或直接读取 `SysTick->VAL` 配合 1ms 滴答做无阻塞计时。"
+    },
+    {
+      "id": "v2-mcu-exti-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
         "EXTI",
-        "RTC"
+        "外部中断",
+        "引脚复用",
+        "硬件约束"
       ],
-      "question": "下列哪个是常见的低功耗唤醒源？",
+      "question": "硬件画板时把两个独立按键分别接到了 STM32 的 **`PA0`** 和 **`PB0`** 引脚，希望同时给这两个按键都配置成 EXTI 外部上升沿/下降沿中断独立响应。软件配置时发现两者无法同时生效，根因是？",
       "options": [
         {
           "key": "A",
-          "text": "去提高 CPU 的主频"
+          "text": "同号引脚（`PA0/PB0/PC0...`）共享唯一一条 `EXTI0` 线，同一时刻只能选通其一"
         },
         {
           "key": "B",
-          "text": "去加大供电端的电压"
+          "text": "STM32 只有 `GPIOA` 端口支持外部中断，其他端口 `GPIOB/GPIOC` 只能用于普通数字输出"
         },
         {
           "key": "C",
-          "text": "去写一次 Flash 存储"
+          "text": "`PA0` 是专用的芯片唤醒脚 `WKUP`，硬件禁止将 `PA0` 配置为普通 EXTI 下降沿中断"
         },
         {
           "key": "D",
-          "text": "EXTI 中断或 RTC 闹钟"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么这些能唤醒**：低功耗下 CPU 停摆，需要独立于内核、仍工作的信号源来触发唤醒，外部引脚 EXTI、RTC 闹钟、WKUP 引脚正合适。\n\n**怎么做到**：进入睡眠前配置并使能对应唤醒源，事件发生时硬件启动时钟/上电并跳转。\n\n**类比**：像定好闹钟或门铃，睡着也能被特定信号叫醒。\n\n**STM32 对应**：定时采样用 RTC 周期唤醒，按键唤醒用 EXTI/WKUP，是低功耗产品的标准搭配。\n\n**易错点**：提主频、写 Flash、加电压都不是唤醒源，反而更耗电；唤醒要靠专门的事件信号。"
-    },
-    {
-      "id": "nh-028",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "Stop",
-        "唤醒",
-        "低功耗"
-      ],
-      "question": "从 Stop 模式被 EXTI 唤醒后，程序如何继续？",
-      "options": [
-        {
-          "key": "A",
-          "text": "跳到 BootLoader"
-        },
-        {
-          "key": "B",
-          "text": "从进入处下条指令继续"
-        },
-        {
-          "key": "C",
-          "text": "重新从复位向量来执行"
-        },
-        {
-          "key": "D",
-          "text": "程序将无法继续"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么能接着跑**：Stop 保留了 SRAM 和寄存器，内核恢复时钟后现场还在，WFI 唤醒后就执行 WFI 之后那条指令，像没断电一样。\n\n**注意**：唤醒后默认用 HSI，若系统原来用 HSE/PLL，要在代码里重新配回时钟再继续。\n\n**类比**：暂停后恢复播放，进度条还在原处，不是从头播。\n\n**STM32 对应**：这是 Stop 相对 Standby 的优势——无复位、不重初始化，适合频繁睡眠唤醒。\n\n**易错点**：走复位向量是 Standby 的行为；Stop 不跳 BootLoader、也不会无法继续。"
-    },
-    {
-      "id": "nh-029",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "时钟门控",
-        "低功耗",
-        "RCC"
-      ],
-      "question": "不进深度睡眠，只关掉不用的外设时钟，为什么能省电？",
-      "options": [
-        {
-          "key": "A",
-          "text": "时钟停，逻辑不再翻转"
-        },
-        {
-          "key": "B",
-          "text": "让外设跑得更快"
-        },
-        {
-          "key": "C",
-          "text": "会减少 SRAM 容量"
-        },
-        {
-          "key": "D",
-          "text": "会降低 CPU 主频"
+          "text": "同组端口号相同不影响 EXTI，冲突只是因为 `PA0` 和 `PB0` 共享了同一个 NVIC 优先级分组"
         }
       ],
       "answer": "A",
-      "explanation": "**为什么**：CMOS 动态功耗来自时钟驱动下的门电路翻转，时钟一停，该外设内部触发器不再翻转，动态功耗基本消失。\n\n**怎么做到**：通过 RCC 的外设时钟使能寄存器，对未使用的外设关钟，用到再打开，不影响其配置寄存器（断电域除外）。\n\n**类比**：给不用的机器断电，机器不再运转耗电，而不是让它空转。\n\n**STM32 对应**：初始化时只开需要的外设时钟是标准省电措施，也是低功耗设计的第一步。\n\n**易错点**：这是独立于 CPU 主频的开关，不降主频、不缩 SRAM，也不让外设变快。"
+      "explanation": "这是和硬件同事评审原理图（Schematic Review）时嵌软工程师必须能一眼挑出来的经典硬伤！STM32 的外部中断线 `EXTI0 ~ EXTI15` 按**引脚编号**而不是按端口分配：`PA0/PB0/PC0/.../PI0` 全部接到 `SYSCFG_EXTICR1` 多路选择器的输入端，最后只出**唯一一根 `EXTI0`**！所以 `PA0` 和 `PB0` 绝不可能同时使用 EXTI 外部中断，必须让硬件改接到不同引脚号（比如 `PA0` 和 `PB1`）！此外还需记住：`EXTI5~9` 共享同一个 `EXTI9_5_IRQHandler`、`EXTI10~15` 共享 `EXTI15_10_IRQHandler`，进 ISR 后必须读 `EXTI->PR` 区分具体是哪根线触发的。"
     },
     {
-      "id": "nh-030",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "低功耗",
-        "权衡",
-        "唤醒"
-      ],
-      "question": "选择低功耗模式时，本质是在三者之间权衡？",
-      "options": [
-        {
-          "key": "A",
-          "text": "速度、精度、成本"
-        },
-        {
-          "key": "B",
-          "text": "电压、电流、电阻"
-        },
-        {
-          "key": "C",
-          "text": "主频、内存、闪存"
-        },
-        {
-          "key": "D",
-          "text": "功耗、唤醒时间、状态保留"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么是这三者**：越省电的模式关得越狠，往往唤醒要先恢复时钟/上电、耗时更长，且保留的状态更少，三者无法同时最优。\n\n**怎么选**：要快响应就接受较高功耗（Sleep），要极低功耗就接受复位和重初始化（Standby），折中选 Stop。\n\n**类比**：在“省电、叫醒速度、东西留不留”之间挑平衡，没有全赢。\n\n**STM32 对应**：根据事件间隔和实时性要求选档，是低功耗设计的核心决策。\n\n**易错点**：主频/内存是硬件配置不是模式权衡项；这里权衡的是功耗与恢复代价。"
-    },
-    {
-      "id": "nh-031",
-      "category": "单片机",
+      "id": "v2-mcu-exti-2",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
       "difficulty": 2,
       "tags": [
-        "CAN",
-        "差分",
-        "抗干扰"
+        "EXTI",
+        "按键消抖",
+        "状态机",
+        "定时器"
       ],
-      "question": "CAN 总线为什么抗干扰能力强，适合工业环境？",
+      "question": "在按键交互设计中（如你天气时钟的三页切换），对比“在 EXTI 中断里直接 `HAL_Delay(20)` 消抖”与“定时器周期扫描（或 EXTI 仅启动 20ms 定时校验状态机）”，前者最致命的弊端是？",
       "options": [
         {
           "key": "A",
-          "text": "用单端信号，电平很高"
+          "text": "EXTI 外部中断只支持检测高电平持续时间，无法响应机械按键按下瞬间的下降沿"
         },
         {
           "key": "B",
-          "text": "靠用更粗的线"
+          "text": "在 EXTI 里死等 20ms 会阻塞低级中断、易因 SysTick 优先级死锁且在抖动时反复重入"
         },
         {
           "key": "C",
-          "text": "用差分信号，共模干扰抵消"
+          "text": "在 EXTI 里做消抖会把按键引脚的内部上拉电阻烧毁，缩短机械微动开关的寿命"
         },
         {
           "key": "D",
-          "text": "靠提高供电电压"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么抗干扰**：CAN 用 CAN_H、CAN_L 两根线传互补信号，接收端看两者差值。外部干扰同时耦合到两根线（共模），相减时被抵消，只留下有效差分。\n\n**怎么做到**：显性时两线压差大、隐性时压差接近 0，靠差分电压判断 0/1，不依赖单端对地电平。\n\n**类比**：像同时听左右两个相反的声音，环境噪声两边都有，一对比就抵消，只留下真正的信号。\n\n**STM32 对应**：bxCAN 配差分收发器（如 TJA1050），用于汽车、工业多节点组网。\n\n**易错点**：抗干扰靠差分而非单端高电平，与线粗细、供电电压无关。"
-    },
-    {
-      "id": "nh-032",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "CAN",
-        "位时序",
-        "波特率"
-      ],
-      "question": "配置 CAN 波特率时，一个位时间由哪些段组成？",
-      "options": [
-        {
-          "key": "A",
-          "text": "起始位、数据位、停止位"
-        },
-        {
-          "key": "B",
-          "text": "同步段、传播段、相位段"
-        },
-        {
-          "key": "C",
-          "text": "分频、计数、重装"
-        },
-        {
-          "key": "D",
-          "text": "高电平、低电平两段"
+          "text": "`HAL_Delay(20)` 延时精度不够 20ms，无法滤除机械按键高达 2 秒的抖动毛刺"
         }
       ],
       "answer": "B",
-      "explanation": "**为什么分这么多段**：CAN 各节点用不同晶振、靠位时序硬同步和重同步，需要把一个位划分成多段并配 SJW 补偿相位误差，才能正确采样。\n\n**怎么做到**：一个位 = 同步段(SS) + 传播段(PTS) + 相位段1/2(PBS1/2)，各段时间量子(Tq)之和决定位时间，再由分频定 Tq。\n\n**类比**：像把一拍再细分成几小格，留出对齐和容错的余量，采样点放在小格交界处。\n\n**STM32 对应**：bxCAN 设 BS1、BS2、Prescaler，采样点常取 75%~87.5%，多节点必须配成一致波特率。\n\n**易错点**：起始/停止位是 UART 的概念，不是 CAN 位时序；CAN 是分段时间量子。"
+      "explanation": "机械按键按下/弹起瞬间触点弹跳产生 5~15ms 的密集毛刺脉冲。如果在 EXTI ISR 里调 `HAL_Delay(20)`：① 若 EXTI 优先级 ≥ SysTick，当场永久死锁；② 即使没死锁，让 CPU 干晾 20ms 在 ISR 里，所有低优先级中断和 FreeRTOS 任务全部卡死 20ms（足够串口溢出丢光一帧数据！）。工业级标准做法正是你简历里写的：**定时器 10~50ms 周期轮询 + 状态机消抖**（无 EXTI 抖动风暴，天然抗干扰），或者低功耗场景下“EXTI 仅作为唤醒触发器 → 关 EXTI → 起 20ms 软件定时器复核电平 → 确认有效再投递按键事件”。"
     },
     {
-      "id": "nh-033",
-      "category": "单片机",
+      "id": "v2-mcu-dac-1",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
       "difficulty": 2,
       "tags": [
-        "CAN",
-        "过滤器",
-        "验收滤波"
+        "DAC",
+        "输出缓冲",
+        "驱动能力",
+        "模拟外设"
       ],
-      "question": "CAN 外设的过滤器（验收滤波）作用是？",
+      "question": "STM32 内置 12 位 DAC 通道提供了一个可选的“输出缓冲器（Output Buffer）”开关。关于开启与关闭输出缓冲器的权衡，下列说法正确的是？",
       "options": [
         {
           "key": "A",
-          "text": "增加报文的长度"
+          "text": "开启缓冲器后 DAC 输出的是高频 PWM 方波，必须外部再焊 RC 低通滤波器才能变直流"
         },
         {
           "key": "B",
-          "text": "提高总线的波特率"
+          "text": "开启缓冲器可以把 DAC 分辨率从 12 位自动倍增为 24 位，同时消除量化阶梯噪声"
         },
         {
           "key": "C",
-          "text": "只放行指定 ID 的报文"
+          "text": "关闭缓冲器后 DAC 输出电流能力可达 100mA，可直接驱动直流电机而无需功率三极管"
         },
         {
           "key": "D",
-          "text": "给总线供电用"
+          "text": "开缓冲降阻抗增带载，但无法满幅输出（近 0V 与 VREF+ 首尾各留约 0.2V 死区）"
+        }
+      ],
+      "answer": "D",
+      "explanation": "STM32 DAC 内部输出缓冲其实就是一颗集成在片内的运放电压跟随器：不接缓冲时，R-2R 电阻网络本身输出阻抗高达几 kΩ~十几 kΩ，外部稍微接个小负载电阻电压就被拉塌了；开启内部缓冲器后输出阻抗大幅下降、带载能力增强，但片内集成运放不是理想满幅（Rail-to-Rail）输出，数据手册标明使能缓冲时最低只能输出约 `0.2V`、最高约 `VDDA - 0.2V`！如果你的应用必须精准输出 `0.00V`（比如精确关断某模拟控制级），就得关闭内部缓冲，外部改接一颗真正的 Rail-to-Rail 运放。"
+    },
+    {
+      "id": "v2-mcu-dac-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "DAC",
+        "DMA",
+        "定时器触发",
+        "波形发生"
+      ],
+      "question": "需要用 STM32 的 DAC 持续输出一个平滑且频率精确的 `1 kHz` 正弦波（每周期 64 个采样点），要求 CPU 占用率接近 0%。最标准的硬件协同方案是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "把 I2C 总线时钟配成 64 kHz 直接短接到 DAC 引脚，利用硬件自动生成正弦波"
+        },
+        {
+          "key": "B",
+          "text": "在 `main()` 的 `while (1)` 里循环实时调用 `sin()` 算完直接写 `DAC->DHR12R1` 并加空循环延时"
+        },
+        {
+          "key": "C",
+          "text": "开启 64 kHz 定时器中断，在每次 ISR 中现场用双精度 `double sin()` 算出一个点写入 DAC"
+        },
+        {
+          "key": "D",
+          "text": "预建 64 点正弦表，用 `TIM6` 以 `64 kHz` TRGO 触发 DAC，循环 DMA 自动搬运"
+        }
+      ],
+      "answer": "D",
+      "explanation": "这就是 STM32 外设硬件自治（Hardware Autonomy）的绝佳示范：**TIM TRGO → 硬件触发 DAC → DAC 自动发 DMA 请求 → 循环 DMA 从静态正弦查找表搬下一个点**！配置启动之后，整条流水线 100% 由硬件闭环自动运转，CPU 占用率严格 **0%**，既没有任何中断抖动，又不用在运行期算耗时的 `sin()`，腾出全部算力跑你的 FreeRTOS 业务！算准频率：`1 kHz × 64 点/周期 = 64 kHz` 触发率。"
+    },
+    {
+      "id": "v2-mcu-rtc-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "RTC",
+        "BKP备份寄存器",
+        "Bootloader",
+        "VBAT"
+      ],
+      "question": "在你的天气时钟 Bootloader 项目中，用了“BKP 备份寄存器、按键、固件完整标志”三重条件判断是否进入升级模式。当 APP 收到上位机“请求升级”命令后，向 RTC/BKP 备份寄存器写入一个魔数（如 `0x55AA1234`）再调用 `NVIC_SystemReset()` 软复位，Bootloader 就能读到这个魔数进升级。选用 BKP 备份寄存器而非普通 SRAM 全局变量的根本原因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "普通 SRAM 只能在 APP 中读写、Bootloader 硬件上无权访问 SRAM，所以跨区通信必须走 BKP"
+        },
+        {
+          "key": "B",
+          "text": "普通 SRAM 在软复位后会被启动文件清空 `.bss`/重搬 `.data` 覆盖，而备份域寄存器不受系统软复位清除且有 VBAT 掉电保持"
+        },
+        {
+          "key": "C",
+          "text": "BKP 备份寄存器容量高达 64KB，可以直接把整个新固件先存进 BKP 寄存器再搬去 Flash"
+        },
+        {
+          "key": "D",
+          "text": "STM32 软复位 `NVIC_SystemReset()` 会立刻物理擦除整个 512KB Flash，只有 BKP 寄存器不会被擦除"
+        }
+      ],
+      "answer": "B",
+      "explanation": "完美印证你简历里 Bootloader 升级触发的精巧设计！为什么不能靠普通全局变量 `g_need_ota = 1` 跨软复位传信？因为 `NVIC_SystemReset()` 后 Bootloader 重新走 `Reset_Handler → __main`，启动代码会把 `.bss` 全清零、把 `.data` 用 Flash 初始值重刷一遍，你写进去的 `1` 瞬间就被洗白了（除非特意在链接脚本里划一小段 `NOINIT` 保留区）！而 **RTC 备份寄存器（`RTC->BKPxR`）** 属于独立的备份电源域（Backup Domain），**系统复位、看门狗复位甚至主电源断电（有 VBAT 纽扣电池时）都不会清零它**，且不需要像写 Flash 那样擦扇区折损寿命，非常适合 APP 通知 Bootloader 进升级模式！（记得写之前要先开 `PWR` 时钟并置位 `PWR->CR.DBP` 解锁备份域写保护，Bootloader 读完确认后立刻清零防无限进升级！）"
+    },
+    {
+      "id": "v2-mcu-rtc-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "RTC",
+        "LSE",
+        "32.768kHz",
+        "时钟精度"
+      ],
+      "question": "为什么绝大多数单片机的 RTC 实时时钟都专门选用 **`32.768 kHz`** 的外部无源晶振（LSE），而不是随手选一个 `30 kHz` 或 `100 kHz` 的晶振？",
+      "options": [
+        {
+          "key": "A",
+          "text": "因为 ARM Cortex-M 内核的 `SysTick` 只能接受 `32.768 kHz` 作为时钟输入"
+        },
+        {
+          "key": "B",
+          "text": "因为 `32.768 kHz` 是超声波共振频率，可以顺便驱赶电路板周围的灰尘与水汽"
+        },
+        {
+          "key": "C",
+          "text": "因为 `32768` 是 16 位无符号整型最大值，超出该频率会导致硬件分频器溢出烧毁"
+        },
+        {
+          "key": "D",
+          "text": "`32768 = 2^15`，经 15 级二进制分频即可无误差精准得 `1 Hz` 秒脉冲且功耗极低"
+        }
+      ],
+      "answer": "D",
+      "explanation": "`2^15 = 32768`！用最省面积、最省电的 15 级二进制异步分频计数器，不带任何小数截断误差就能精准分出 `1.000000 Hz` 秒脉冲！同时频率够低让晶体在电池供电（VBAT）下仅耗不到 1 微安电流，又恰好高于人耳听觉上限（20 kHz）不会发出烦人的啸叫。这也是为什么你的天气时钟即便断网，有 LSE 的 RTC 依然能保持每天仅 1~2 秒以内的极小走时误差（若改用内部 RC 的 LSI 当 RTC 时钟，一天就能偏几十分钟！）。"
+    },
+    {
+      "id": "v2-mcu-rst-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "复位源",
+        "RCC_CSR",
+        "稳定性测试",
+        "排错"
+      ],
+      "question": "在你的 STM32F103 72 小时稳定性测试或现场产品排错中，发现设备半夜偶发重启了一次。上电初始化时想通过程序精准判断上次重启到底是“掉电/欠压复位（POR/BOR）”、“看门狗咬死（IWDG）”、“软件复位（SFT）”还是“外部按了复位键（PIN）”，应该读取哪个寄存器？且读完必须做什么？",
+      "options": [
+        {
+          "key": "A",
+          "text": "读取 `SCB->VTOR` 的低 4 位即可分辨复位源，硬件在读完后会自动把标志清零"
+        },
+        {
+          "key": "B",
+          "text": "读取 `GPIOA->IDR` 上电瞬间电平即可判断是否为看门狗复位，无需操作 RCC 寄存器"
+        },
+        {
+          "key": "C",
+          "text": "读 `RCC->CSR` 各复位标志位，记录后必须置 `RMVF` 清除防下次误判"
+        },
+        {
+          "key": "D",
+          "text": "复位发生后芯片内所有寄存器全部回到出厂默认值，无法通过软件区分上次复位的原因"
         }
       ],
       "answer": "C",
-      "explanation": "**为什么需要**：总线上报文很多，CPU 不关心全部，若全部接收再软件判断会浪费中断和处理，硬件过滤器可先按 ID 筛选。\n\n**怎么做到**：配置过滤器的 ID/掩码（或列表模式），匹配的报文才进 FIFO，不匹配的直接丢弃。\n\n**类比**：像门卫按名单放行，名单上的才让进，无关的拦在门外。\n\n**STM32 对应**：bxCAN 有多个过滤器组，支持掩码/列表、32/16 位模式，减轻 CPU 负担。\n\n**易错点**：它只做筛选，不改波特率、不供电、不增加报文长度。"
+      "explanation": "非常实用的现场故障黑匣子技巧！STM32 的 `RCC->CSR` 专门保存了上一次的复位原因标志位，它们在复位后**不会被自动清零**，而是持续累积锁存！如果不手动写 `RCC->CSR |= RCC_CSR_RMVF;`（即 `__HAL_RCC_CLEAR_RESET_FLAGS()`）清掉旧标志，那么第一次上电置位的 `PORRSTF` 会一直留着，哪怕之后发生了看门狗复位，你也会看到 `PORRSTF` 和 `IWDGRSTF` 同时为 1 造成误判！每次开机第一时间读 `RCC->CSR` 打进串口日志并立刻 `RMVF` 清零，现场查重启原因事半功倍。"
     },
     {
-      "id": "nh-034",
-      "category": "单片机",
+      "id": "v2-mcu-rst-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "BOR",
+        "欠压复位",
+        "电源跌落",
+        "稳定性"
+      ],
+      "question": "当电池电量快耗尽、或者 ESP32 Wi-Fi 射频发射瞬间拉出几百毫安峰值电流导致 3.3V 电源瞬间跌落到 2.1V 时，如果芯片开启了 **BOR（欠压复位，Brown-Out Reset）** 阈值为 2.4V，硬件会如何保护系统？",
+      "options": [
+        {
+          "key": "A",
+          "text": "仅拉高一个报警 GPIO 引脚通知软件，绝不会复位 CPU 也不会干预 Flash 写操作"
+        },
+        {
+          "key": "B",
+          "text": "硬件自动启动片内升压电荷泵把 2.1V 强行拉回 3.3V，保证 ESP32 射频继续满功率发射"
+        },
+        {
+          "key": "C",
+          "text": "电压低于 2.4V 时硬按复位防 CPU/Flash 跑飞乱写，等电压稳过阈值再重启"
+        },
+        {
+          "key": "D",
+          "text": "自动把主频降到 1MHz 并把全部 SRAM 数据压缩存入 Flash，等待外部充电器接入"
+        }
+      ],
+      "answer": "C",
+      "explanation": "芯片在供电低于最低工作电压但还没彻底掉到 0V 的“灰色地带”最危险：此时 SRAM 和逻辑门已经不可靠，CPU 可能读出错误指令胡乱跳进 Flash 擦写函数，把好端端的固件或参数区全写烂！开启高于最低工作电压的 BOR 阈值后，只要电源一跌破红线，硬件直接按死复位信号停掉一切动作，等供电恢复平稳再干脆利落重头启动，是防止电源波动变砖的最后一道硬件保险。"
+    },
+    {
+      "id": "v2-mcu-bbd-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "位带操作",
+        "Bit-Band",
+        "原子操作",
+        "Cortex-M"
+      ],
+      "question": "Cortex-M3/M4（如 STM32F103/F407）硬件支持“位带操作（Bit-Band）”，把 1MB 的 SRAM/外设位带区里的每一个比特映射到 32MB 别名区里的一个 32 位字。它的最核心硬件价值是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "在 Cortex-M0/M0+ 和 Cortex-M7 全系列芯片上都是强制标配的硬件功能"
+        },
+        {
+          "key": "B",
+          "text": "可以把 STM32 原本 128KB 的 SRAM 物理容量免费扩容 32 倍变成 4MB 使用"
+        },
+        {
+          "key": "C",
+          "text": "写别名区 32 位字即可由硬件原子改单比特，省去软件读-改-写与关中断"
+        },
+        {
+          "key": "D",
+          "text": "专门用于加速浮点数乘法运算，让无 FPU 的 Cortex-M3 达到硬件 FPU 的速度"
+        }
+      ],
+      "answer": "C",
+      "explanation": "普通操作单个全局标志位 `flags |= (1U << 3)` 必须经过 `LDR → ORR → STR` 三步，会被中断打断；而通过位带别名地址写一条单指令 `*(volatile uint32_t *)alias_addr = 1;`，总线接口硬件会自动锁定总线完成原子的单比特置位/清零（这就是正点原子经典宏 `PAout(5) = 1` 的底层魔法！）。注意 **A 选项是高频架构对比坑**：位带操作只在 **Cortex-M3 和 Cortex-M4** 上提供，**Cortex-M0/M0+ 和带 Cache 的 Cortex-M7 均已取消位带机制**（移植代码到 H7/G0 时绝不能用位带宏，改用外设 `BSRR` 或 `LDREX/STREX`！）。"
+    },
+    {
+      "id": "v2-mcu-bbd-2",
+      "category": "单片机与STM32/RTOS",
       "type": "single",
       "difficulty": 3,
       "tags": [
-        "CAN",
-        "仲裁",
-        "ID"
+        "位带操作",
+        "地址映射",
+        "计算推演"
       ],
-      "question": "多个节点同时发 CAN 报文，如何决定谁先发？",
+      "question": "Cortex-M4 的 SRAM 位带区起始于 `0x20000000`，对应别名区起始于 `0x22000000`，映射公式为 `AliasAddr = 0x22000000 + ((Addr - 0x20000000) × 32) + (BitNum × 4)`。那么地址 `0x20000001` 的第 `2` 位（bit2）对应的别名地址是？",
       "options": [
         {
           "key": "A",
-          "text": "随机抽签来决定"
+          "text": "`0x2200000A`"
         },
         {
           "key": "B",
-          "text": "谁先发完谁就优先"
+          "text": "`0x22000024`"
         },
         {
           "key": "C",
-          "text": "ID 小的优先，非破坏仲裁"
+          "text": "`0x22000028`"
         },
         {
           "key": "D",
-          "text": "地址大的优先啊"
+          "text": "`0x22000048`"
         }
       ],
       "answer": "C",
-      "explanation": "**为什么不会冲突损坏**：发送时各节点逐位监听总线，发现自己发隐性(1)而总线是显性(0)，就知道有更高优先级报文，主动退出，这是非破坏性仲裁，赢的报文不被打断、无需重发。\n\n**怎么决定优先级**：仲裁场里 ID 数值越小，显性位越多，越优先，报文 ID 同时承担地址和优先级。\n\n**类比**：像几个人同时说话，一听到别人声音更“强”就礼貌停下，让最重要的人先说完，内容不被破坏。\n\n**STM32 对应**：设计时给关键报文分配小 ID，保证实时性。\n\n**易错点**：不是比谁发得快或随机，也不是地址大优先；ID 小优先且仲裁非破坏。"
+      "explanation": "记住公式背后的直观几何意义根本不用死背：位带区里**每 1 个字节有 8 个比特**，每个比特展开成别名区里**1 个 32 位字（4 字节）**，所以原地址每加 1 字节，别名区就要跨过 `8 × 4 = 32` 字节（`0x20`）；字节内每进 1 个 bit，别名区跨过 `4` 字节！代入本题：`Addr - 0x20000000 = 1` → 偏移 `1 × 32 = 32 = 0x20`；`BitNum = 2` → 偏移 `2 × 4 = 8 = 0x08`；合计 `0x22000000 + 0x20 + 0x08 = 0x22000028`！"
     },
     {
-      "id": "nh-035",
-      "category": "单片机",
+      "id": "v2-mcu-crt-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "临界区",
+        "PRIMASK",
+        "BASEPRI",
+        "Cortex-M"
+      ],
+      "question": "在 Cortex-M4 上实现临界区保护时，对比使用 `PRIMASK`（`__disable_irq()`）与使用 `BASEPRI`（FreeRTOS `taskENTER_CRITICAL()` 底层机制），下列区分最准确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "Cortex-M0 和 Cortex-M4 都完整支持 `BASEPRI` 寄存器，因此 FreeRTOS 在两个核上都用 `BASEPRI` 关中断"
+        },
+        {
+          "key": "B",
+          "text": "`PRIMASK` 屏蔽除 NMI/HardFault 外全部中断；`BASEPRI=N` 仅屏蔽数值 `≥ N` 的中断"
+        },
+        {
+          "key": "C",
+          "text": "`BASEPRI` 不仅屏蔽中断还会挂起 DMA 控制器搬运，而 `PRIMASK` 允许 DMA 继续工作"
+        },
+        {
+          "key": "D",
+          "text": "`PRIMASK=1` 会连带关闭 HardFault 和 NMI；`BASEPRI` 只能在特权级中断内部修改，任务态不可用"
+        }
+      ],
+      "answer": "B",
+      "explanation": "`PRIMASK` 是一刀切大闸（关掉所有可屏蔽中断，只留 NMI、Reset、HardFault），如果系统里既有 FreeRTOS 业务又有微秒级硬实时电机控制中断，FreeRTOS 进一次临界区就把电机中断全堵住会造成严重控制抖动；而 `BASEPRI` 是**按优先级划线精准屏蔽**，只挡住 `≥ N` 的“RTOS 管辖区中断”，放行 `0 ~ N-1` 的超高实时中断零抖动响应！顺便抓住 **A 选项的架构细节**：**Cortex-M0/M0+ 没有 `BASEPRI` 寄存器**，所以 FreeRTOS 在 M0 上只能退回用 `PRIMASK` 做临界区，在 M3/M4/M7 上才用 `BASEPRI`。"
+    },
+    {
+      "id": "v2-mcu-crt-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "临界区",
+        "嵌套保护",
+        "PRIMASK",
+        "代码排错"
+      ],
+      "question": "在裸机工程里，函数 `foo()` 关闭了中断并调用了工具函数 `bar()`，两者都粗暴地写成如下形式：\n```c\nvoid bar(void) { __disable_irq(); /* 短操作 */ __enable_irq(); }\nvoid foo(void) {\n    __disable_irq();\n    bar();\n    /* 关键非原子操作 B —— 此时中断已经被意外打开了！ */\n    __enable_irq();\n}\n```\n解决这种临界区嵌套提前开中断漏洞的标准写法是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "在 `foo()` 中调用两次 `__disable_irq();` 就能把硬件内部中断嵌套计数器加到 2"
+        },
+        {
+          "key": "B",
+          "text": "把 `bar()` 改成 `static inline` 函数后，编译器会自动合并成对的开关中断语句"
+        },
+        {
+          "key": "C",
+          "text": "进临界区前保存原 `PRIMASK` 值再关中断，退出时按保存值 `__set_PRIMASK` 还原"
+        },
+        {
+          "key": "D",
+          "text": "在 `bar()` 末尾不写 `__enable_irq()`，统一交给 `main()` 主循环每 10ms 定时开一次全局中断"
+        }
+      ],
+      "answer": "C",
+      "explanation": "硬件 `PRIMASK` 寄存器只有 **1 个比特**，它**没有嵌套计数器**（A 错）！所以不管前面关了多少次中断，只要内层 `bar()` 无脑调一次 `__enable_irq()`，全局中断当场就被彻底打开，外层 `foo()` 后半段关键操作瞬间裸奔暴露在中断竞态之下！工业级裸机临界区宏永远采用**“保存现场 → 关中断 → 恢复现场”**三步走（或者像 FreeRTOS `taskENTER_CRITICAL` 那样在软件里维护 `uxCriticalNesting` 嵌套计数，减到 0 才真正解锁 `BASEPRI`）：外层进入时 `pm == 0`，退出时恢复成 `0` 开中断；内层进入时读到 `pm == 1`（本来就关着），退出时原样写回 `1` 保持关闭，完美支持任意层嵌套！"
+    },
+    {
+      "id": "v2-mcu-msp-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "MSP",
+        "PSP",
+        "FreeRTOS",
+        "Cortex-M",
+        "双栈指针"
+      ],
+      "question": "Cortex-M 内核硬件内置了两个栈指针 **MSP（主栈指针）** 和 **PSP（进程栈指针）**。在运行 FreeRTOS 的 STM32F407 上，关于 MSP 与 PSP 的分工，完全正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "FreeRTOS 在任务切换时通过修改 `MSP` 来切换任务栈，完全不使用 `PSP` 寄存器"
+        },
+        {
+          "key": "B",
+          "text": "普通 FreeRTOS 任务全部共用 MSP，而每个外设中断服务函数各自使用不同的 PSP"
+        },
+        {
+          "key": "C",
+          "text": "MSP 和 PSP 在任何时刻都可以由 C 语言同时当作两个独立寄存器并行读写，无需切换 `SP`"
+        },
+        {
+          "key": "D",
+          "text": "异常/中断（Handler 模式）恒用 MSP；各 FreeRTOS 任务用独立 PSP 指向各自任务栈"
+        }
+      ],
+      "answer": "D",
+      "explanation": "为什么 ARM 专门给 Cortex-M 设计双栈指针？试想如果中断和任务共用栈：系统开 10 个任务，每个任务的栈都得额外多留几百字节给可能嵌套 4 层的 ISR 压栈，内存白白浪费 10 倍！有了 **MSP + PSP 分离**：所有中断/异常（Handler 模式）硬件强制统一切去用唯一一块共享的主栈 **MSP**（就是启动文件 `startup.s` 里配的 `Stack_Size`），而所有 FreeRTOS 任务各自拥有独立的 **PSP** 栈空间，互不干扰！进中断时硬件自动压栈到任务 PSP 并切 `SP=MSP`；`PendSV` 切任务只需把当前 PSP 存进旧 TCB、把新 TCB 的栈顶加载进 PSP，再执行 `BX LR`（`EXC_RETURN = 0xFFFFFFFD`），硬件自动切回 PSP 并弹出新任务上下文，极其丝滑！"
+    },
+    {
+      "id": "v2-mcu-msp-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "EXC_RETURN",
+        "MSP",
+        "PSP",
+        "HardFault",
+        "异常栈帧"
+      ],
+      "question": "在写 HardFault 诊断钩子（或用 pyOCD/Keil 查崩溃现场）时，为什么不能盲目直接去读 `MSP` 里的异常栈帧，而必须先检查进入 `HardFault_Handler` 瞬间 `LR`（即 `EXC_RETURN`）的 **bit2**？",
+      "options": [
+        {
+          "key": "A",
+          "text": "因为 `HardFault_Handler` 入口硬件会自动把 `MSP` 清零，所以永远只能去读 `PSP`"
+        },
+        {
+          "key": "B",
+          "text": "`EXC_RETURN` 的 bit2 表示崩溃是否由 DMA 引起，为 1 时必须去读 DMA 的 `NDTR` 寄存器代替栈帧"
+        },
+        {
+          "key": "C",
+          "text": "`EXC_RETURN` 的 bit2 指示芯片当前是否连接了 SWD 调试器，未连接调试器时栈帧会压进 Flash"
+        },
+        {
+          "key": "D",
+          "text": "`EXC_RETURN` 的 bit2 指示案发前用 MSP(0) 还是 PSP(1)，任务崩溃栈帧压在 PSP 上"
+        }
+      ],
+      "answer": "D",
+      "explanation": "把你简历里“Cortex-M 异常模型与 HardFault 定位（异常栈帧、反汇编）”做到骨髓里！在裸机程序里一直用 MSP，崩溃现场压在 MSP 上；但在 **FreeRTOS** 里，用户任务跑在 Thread 模式用的是 **PSP**，一旦某个任务踩空指针触发 HardFault，硬件把案发现场（`R0-R3, R12, LR, PC, xPSR`）压进了那个**肇事任务的 PSP 栈**，然后才切到 MSP 去执行 `HardFault_Handler`！此时 `LR` 里装的特殊返回码 `EXC_RETURN` 的 **bit2** 精准记录了案发时的栈指针：`0` 表示案发在 MSP（`0xFFFFFFF1/0xFFFFFFF9`），`1` 表示案发在 PSP（`0xFFFFFFFD`）。经典的 HardFault 汇编桩开头永远是：\n```asm\nTST LR, #4       ; 检测 EXC_RETURN bit2\nITE EQ\nMRSEQ R0, MSP    ; bit2==0 取 MSP\nMRSNE R0, PSP    ; bit2==1 取 PSP\nB hardfault_c_handler\n```\n拿到正确的 `R0` 指针后，`R0[6]` 就是肇事指令地址 `PC`、`R0[5]` 是调用者 `LR`，反汇编一查立刻抓获真凶！"
+    },
+    {
+      "id": "v2-mcu-ld-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "链接脚本",
+        "分散加载",
+        "Bootloader",
+        "Keil"
+      ],
+      "question": "在你的 STM32F407（512KB Flash：`0x08000000 ~ 0x0807FFFF`）Bootloader + APP 双工程里，64KB 留给 Bootloader、448KB 留给 APP。配置 APP 工程的 Keil Target（或 GCC `.ld` 链接脚本）时，IROM1 的起始地址与大小应精准设置为？",
+      "options": [
+        {
+          "key": "A",
+          "text": "Start = `0x20010000`，Size = `0x70000`（448KB）"
+        },
+        {
+          "key": "B",
+          "text": "Start = `0x08010000`，Size = `0x70000`（448KB）"
+        },
+        {
+          "key": "C",
+          "text": "Start = `0x08006400`，Size = `0x44800`（448KB）"
+        },
+        {
+          "key": "D",
+          "text": "Start = `0x08010000`，Size = `0x80000`（512KB）"
+        }
+      ],
+      "answer": "B",
+      "explanation": "动手算一下十六进制绝不出错：`64 KB = 64 × 1024 = 65536 = 0x10000`，所以 APP 起始地址就是 `0x08000000 + 0x10000 = 0x08010000`；剩余 `448 KB = 448 × 1024 = 458752 = 0x70000`（验算：`0x10000 + 0x70000 = 0x80000 = 512 KB`，丝毫不差！）。\n\nC 把十进制 64KB/448KB 直接错当成十六进制数写了；D 忘了扣除前 64KB，链接器若把 APP 编超 448KB 不会报错反而直接越出片内 512KB Flash 尾界；A 把 Flash 基址 `0x08000000` 写成了 SRAM 基址 `0x20000000`。"
+    },
+    {
+      "id": "v2-mcu-ld-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "链接脚本",
+        "map文件",
+        "VMA",
+        "LMA"
+      ],
+      "question": "读 GCC 链接脚本 `.ld` 或 Keil `.sct` 文件时，常看到 `.data` 段同时指定了 **LMA（加载地址，在 Flash）** 和 **VMA（运行地址，在 SRAM）**。关于 LMA 与 VMA 的意义，下列说法正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "只有开启虚拟内存 MMU 的 Linux 芯片才区分 LMA 和 VMA，无 MMU 的 STM32 两者永远强制相等"
+        },
+        {
+          "key": "B",
+          "text": "`.bss` 段既有 Flash 里的 LMA 也有 SRAM 里的 VMA，因为全零初值必须完整烧进 Flash 镜像"
+        },
+        {
+          "key": "C",
+          "text": "LMA 供 DMA 外设读取使用，VMA 供 CPU 内部只读使用，两者都必须位于同一块 Flash 区域内"
+        },
+        {
+          "key": "D",
+          "text": "LMA 是 `.data` 在 Flash 的烧录地址，VMA 是运行期 SRAM 地址，上电由启动代码搬运"
+        }
+      ],
+      "answer": "D",
+      "explanation": "理解 **LMA（Load Memory Address）** 和 **VMA（Virtual/Execution Memory Address）**，你就真正看懂了 `.ld` 和 `.sct` 的本质！代码里的每条指令引用 `.data` 全局变量地址时，链接器填的都是它在 SRAM 里的 **VMA**（如 `0x20000000`）；但烧录 `.bin` 时东西只能烧进 Flash，所以 `.data` 的初始字节紧跟在 `.text/.rodata` 后面放进 Flash 的 **LMA**（如 `0x0801A200`）。芯片一上电，启动代码按链接脚本导出的符号 `_sidata`（LMA）、`_sdata`（VMA 起点）、`_edata`（VMA 终点）跑一遍 `memcpy`，把初值从 Flash 搬到 SRAM！同理，如果想把某个擦 Flash 期间必须跑的 ISR 放进 SRAM 执行（`ramfunc`），也是把它的 LMA 设在 Flash、VMA 设在 SRAM，开机搬过去即可！"
+    },
+    {
+      "id": "v2-mcu-ota-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "OTA",
+        "Bootloader",
+        "CRC校验",
+        "超时重传"
+      ],
+      "question": "在你的 Bootloader 串口升级协议（逐包 ACK + 超时重传 + 整包 CRC 校验）中，既然每一小包数据都有单包校验和逐包 ACK，为什么在全部数据包收完烧写进 Flash 后，还必须再做一次**整包固件 CRC 校验**才允许置位“固件完整标志”？",
+      "options": [
+        {
+          "key": "A",
+          "text": "整包 CRC 可以自动修复 Flash 中已经写错的任意多比特数据，省去重新升级的步骤"
+        },
+        {
+          "key": "B",
+          "text": "防止串口包序错乱/漏包/重复写、Flash 编程位翻转或未写满整份固件导致残缺镜像被误判有效，端到端兜底完整性"
+        },
+        {
+          "key": "C",
+          "text": "因为串口单包校验只能检验偶数下标的字节，奇数下标的字节必须留到最后做整包 CRC"
+        },
+        {
+          "key": "D",
+          "text": "因为 STM32 硬件规定写完内部 Flash 后必须把所有字节完整读回一遍，否则 Flash 门锁不会重新上锁"
+        }
+      ],
+      "answer": "B",
+      "explanation": "单包 ACK 只保证了“通信链路传来的这一小包没出错”，却兜不住端到端的系统级异常：比如上位机发包序列漏了一包、写 Flash 瞬间供电毛刺导致个别比特没编程成功（从 Flash 读回校验才能抓出真写坏！）、或者升级包本身被截断。在写完最后一个字节后，Bootloader **直接从 APP Flash 地址 `0x08010000` 按实际总长度重新读出一整遍算 CRC32**，与升级头里声明的期望 CRC32 严格比对，通过才落盘“完整标志”——这是工业 OTA 升级的黄金端到端验收闭环！\n\nA 错在 CRC 是检错码不是纠错码，校验不过只能报失败重升，绝不能自动修复多比特错误。"
+    },
+    {
+      "id": "v2-mcu-ota-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "OTA",
+        "双区AB升级",
+        "单区升级",
+        "防变砖"
+      ],
+      "question": "对比单区 Bootloader 升级（你的 64KB Boot + 448KB APP，升级时原地擦除旧 APP）与双区 A/B 升级（把 APP 区平分为 Bank A 和 Bank B 两个等大槽位），关于两种方案的权衡，评价最中肯的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "单区方案只要升级中途断电就必然永久变砖无法恢复，只有 A/B 双区方案才能做到断电不变砖"
+        },
+        {
+          "key": "B",
+          "text": "单区 Flash 利用率最高但失败停在 Boot；A/B 双区支持无感回滚旧 APP 但单槽容量砍半"
+        },
+        {
+          "key": "C",
+          "text": "A/B 双区升级不需要任何 Bootloader 代码，靠 STM32 硬件自动解析网络 JSON 完成固件切换"
+        },
+        {
+          "key": "D",
+          "text": "单区方案只支持串口升级，A/B 双区方案只支持无线 Wi-Fi 升级，两者传输通道互斥"
+        }
+      ],
+      "answer": "B",
+      "explanation": "把你做的单区 64KB+448KB 升级和工业远程 OTA 常用的 A/B 双区方案放在面试维度对比，立刻显出系统级思考深度：你的天气时钟固件已达 **375KB**，片内总 Flash 才 512KB，显然放不下两份 375KB（750KB），所以采用**单区 Bootloader + 完整标志**是硬件资源约束下的最优解——断电不会变砖（依然能进 64KB Bootloader 重升，故 A 错），唯一局限是老 APP 已被擦掉，断电后必须有串口/Wi-Fi 重升才能恢复业务；而如果以后换带外置 SPI Flash 或 1MB Flash 的板子做无人值守远程 OTA，就可以上 **A/B 双区（或外置 Flash 暂存区）**，新固件启动后若看门狗连续重启 3 次未自检确认，Bootloader 自动回滚到完好的旧版本继续工作！"
+    },
+    {
+      "id": "v2-mcu-hf-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "HardFault",
+        "异常栈帧",
+        "Cortex-M",
+        "pyOCD"
+      ],
+      "question": "当 Cortex-M4 触发 HardFault 异常的瞬间，CPU 硬件会自动把 8 个核心寄存器按固定顺序压入案发栈帧（从低地址 `[SP+0]` 到高地址 `[SP+28]`）。其中最关键的“案发触发指令地址 `PC`”和“函数返回地址 `LR`”分别位于栈帧的哪个位置？",
+      "options": [
+        {
+          "key": "A",
+          "text": "硬件不自动保存任何寄存器，必须在 `HardFault_Handler` 第一行手写汇编 `PUSH` 才能拿到案发时的 `PC`"
+        },
+        {
+          "key": "B",
+          "text": "硬件自动压栈的是 `R4~R11`，`PC` 和 `LR` 不会被压栈而是保存在 `CFSR` 故障状态寄存器中"
+        },
+        {
+          "key": "C",
+          "text": "压栈顺序固定为 `PC, LR, xPSR, R0, R1, R2, R3, R12`，故 `PC` 在最顶端的 `[SP+0]` 处"
+        },
+        {
+          "key": "D",
+          "text": "固定按 `R0-R3, R12, LR, PC, xPSR` 压栈，`LR` 在 `[SP+20]`、`PC` 在 `[SP+24]`"
+        }
+      ],
+      "answer": "D",
+      "explanation": "这就是你用 pyOCD 抓 HardFault 异常栈帧定位到具体哪一行 B/汇编代码的核心口诀！Cortex-M 硬件压栈顺序万年不变（低地址 → 高地址）：\n`[0] R0` · `[1] R1` · `[2] R2` · `[3] R3` · `[4] R12` · **`[5] LR` (`+0x14`)** · **`[6] PC` (`+0x18`)** · `[7] xPSR` (`+0x1C`)。\n\n在 pyOCD/GDB/Keil 里停在 `HardFault_Handler` 后，根据 `EXC_RETURN` bit2 选出正确的 `MSP` 或 `PSP`，直接 `x/8wx $sp`，一眼读出第 7 个字就是死机时的 `PC` 地址，去 `.dis`/`.lst` 反汇编文件里一搜，瞬间精准锁定罪魁指令！注意如果是**异步总线错（Imprecise BusFault）**，压栈的 `PC` 可能比真实肇事写指令往后偏 1~2 条，需要临时往 `SCB->ACTLR` 置位 `DISDEFWBUF` 关写缓冲把错误变成精确错再抓。"
+    },
+    {
+      "id": "v2-mcu-hf-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "HardFault",
+        "CFSR",
+        "HFSR",
+        "BFAR",
+        "调试定位"
+      ],
+      "question": "在 pyOCD 调试一次 STM32F407 HardFault 时，读到 `HFSR = 0x40000000`（`FORCED=1`），`CFSR = 0x00008200`（其中 BusFault 字节的 `PRECISERR=1` 且 `BFARVALID=1`），同时读到 `BFAR = 0x20050000`。这份故障寄存器快照直接指向的结论是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "发生了未定义指令异常（`UNDEFINSTR`），说明 Flash 里的代码段在 `0x20050000` 处被擦坏"
+        },
+        {
+          "key": "B",
+          "text": "发生了除零运算异常（`DIVBYZERO`），导致指令流水线崩溃，`BFAR` 存放的是被除数的值"
+        },
+        {
+          "key": "C",
+          "text": "精确总线错升级为 HardFault，肇事指令非法访问了超 F407 主 SRAM 尾界的 `0x20050000`"
+        },
+        {
+          "key": "D",
+          "text": "`HFSR.FORCED=1` 表示是外部调试器 pyOCD 强行注入了断点，并非软件本身存在 Bug"
+        }
+      ],
+      "answer": "C",
+      "explanation": "拆解 Cortex-M 故障诊断三剑客寄存器，面试直接封神：\n- **`HFSR`（HardFault Status Register）**：bit30 `FORCED = 1` 表示这次 HardFault 不是直接产生的，而是由 MemManage / BusFault / UsageFault **升级（Escalated）**上来的，让你立刻去查 `CFSR`；\n- **`CFSR`（Configurable Fault Status Register）**：低 8 位是 MemManage(`MMFSR`)、中 8 位是 **BusFault(`BFSR`)**、高 16 位是 UsageFault(`UFSR`)！`0x00008200` 落在中 8 位 `BFSR = 0x82`：bit1 **`PRECISERR = 1`**（精确数据总线错误，栈帧 `PC` 100% 精准指着肇事指令！）+ bit7 **`BFARVALID = 1`**（说明 `BFAR` 寄存器里记录的正是肇事访存地址！）；\n- **`BFAR = 0x20050000`**：STM32F407 主 SRAM 只有 `0x20000000 ~ 0x2001FFFF`（128KB），`0x20050000` 明显越界到保留空洞区了（大概率是指针越界、数组下标算飞或解引用了垃圾指针）！"
+    },
+    {
+      "id": "v2-mcu-cach-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "D-Cache",
+        "Cortex-M7",
+        "DMA",
+        "Cache Line",
+        "对齐"
+      ],
+      "question": "在 Cortex-M7（如 STM32H7，D-Cache 行宽 32 字节）上，为 SPI DMA 接收定义了一个未做 32 字节对齐的缓冲 `uint8_t rx_buf[16]`，紧挨在它后面放着一个普通标志变量 `uint32_t g_flag`。DMA 收完数据后，CPU 调用 `SCB_InvalidateDCache_by_Addr(rx_buf, 16)`，结果发现紧挨着的 `g_flag` 刚刚被主程序改写的新值竟然凭空消失退回旧值了！根因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`SCB_InvalidateDCache_by_Addr` 存在硬件 Bug，每次调用都会把目标地址后面的 4 字节强制清零"
+        },
+        {
+          "key": "B",
+          "text": "DMA 硬件每次最少搬运 32 字节，所以 16 字节的 `rx_buf` 被 DMA 直接写溢出踩烂了后面的 `g_flag`"
+        },
+        {
+          "key": "C",
+          "text": "Invalidate 按整条 32B 缓存行作废，与 `rx_buf` 同行的 `g_flag` 脏数据一并被丢弃"
+        },
+        {
+          "key": "D",
+          "text": "因为 `g_flag` 没有加 `const` 修饰，执行 Cache 操作时会把非 `const` 变量一并回滚到 `.data` 初值"
+        }
+      ],
+      "answer": "C",
+      "explanation": "这是 STM32H7/Linux DMA 驱动面试的“大杀器”级深坑——**伪共享 / Cache Line 污染**！CPU 的 Cache 维护指令绝不是按 1 字节操作的，而是严格按 **Cache Line（Cortex-M7 为 32 字节，Cortex-A 常为 64 字节）** 整行操作！当 `rx_buf[16]` 和 `g_flag` 落在同一条 32 字节缓存行里时，主程序刚把 `g_flag = 1` 写进 Write-Back D-Cache（还没来得及回写 SRAM），此时你对这条 32B 缓存行执行 `Invalidate`，硬件把整条 32B 缓存行里的脏标记一刀作废——`g_flag = 1` 跟着 `rx_buf` 的旧数据一起灰飞烟灭了！\n\n铁律：**所有参与 Cache Clean/Invalidate 的 DMA 缓冲区，起始地址和总长度都必须严格按 Cache Line 大小（32B）对齐填充**（`__attribute__((aligned(32))) uint8_t rx_buf[32];`），彻底独占整条缓存行不与任何其他变量同床！"
+    },
+    {
+      "id": "v2-mcu-cach-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "D-Cache",
+        "Clean",
+        "Invalidate",
+        "DMA方向"
+      ],
+      "question": "在开启 Write-Back D-Cache 的 Cortex-M7 或 Linux ARM SoC 上，进行双向 SPI+DMA 传输（CPU 准备 `tx_buf` 发给 DMA 发送；DMA 收到数据写进 `rx_buf` 给 CPU 读取）。关于 `Cache Clean` 与 `Cache Invalidate` 的正确配对与时机，完全正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "发送前对 `tx_buf` 执行 **Invalidate**；接收完对 `rx_buf` 执行 **Clean**"
+        },
+        {
+          "key": "B",
+          "text": "只要把 `tx_buf` 和 `rx_buf` 都加上 `volatile` 修饰，硬件就会自动替你完成 Clean 和 Invalidate"
+        },
+        {
+          "key": "C",
+          "text": "发送前对 `tx_buf` 做 **Clean** 刷回 SRAM；接收后读 `rx_buf` 前做 **Invalidate** 作废旧缓存"
+        },
+        {
+          "key": "D",
+          "text": "发送和接收都只需要在启动 DMA 之前执行一次 **Clean**，DMA 完成后无需任何 Cache 维护"
+        }
+      ],
+      "answer": "C",
+      "explanation": "把 C 模块里学过的 `volatile + DMA + D-Cache` 彻底闭环成双向完整口诀：\n- **CPU → 外设（TX 发送）**：新数据在 CPU 的 D-Cache 里，SRAM 里还是旧的 → 启动 DMA 前必须 **Clean**，把 D-Cache 的新数据刷回 SRAM，DMA 才能发出正确字节；\n- **外设 → CPU（RX 接收）**：DMA 把新数据直接写进了 SRAM，D-Cache 里还留着旧副本 → DMA 收完后 CPU 读之前必须 **Invalidate**，作废 D-Cache 强迫 CPU 去 SRAM 拿真数据！（严谨工程在启动 RX DMA 前也先 Clean/Invalidate 一次防中途脏行被动驱逐覆写正在接收的缓冲。）"
+    },
+    {
+      "id": "v2-mcu-tkl-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "FreeRTOS",
+        "Tickless",
+        "低功耗",
+        "SysTick"
+      ],
+      "question": "在电池供电的 STM32 + FreeRTOS 传感节点上，如果直接用默认的 1ms SysTick，即使系统 99% 时间都在空闲任务里调 `__WFI()` 睡 Sleep，芯片每 1ms 也会被 SysTick 叫醒一次，功耗始终降不下来。开启 FreeRTOS **Tickless Idle（无滴答空闲模式）** 是如何解决这个矛盾的？",
+      "options": [
+        {
+          "key": "A",
+          "text": "算距下个任务唤醒的 Tick，停 1ms SysTick 改低功耗定时长睡，醒后一次性补偿计数"
+        },
+        {
+          "key": "B",
+          "text": "永久彻底删除 SysTick 定时器并关闭所有 `vTaskDelay()` 延时功能，只允许靠外部按键中断驱动任务"
+        },
+        {
+          "key": "C",
+          "text": "把系统主频动态降到 1 Hz 运行，从而让 1ms 的 SysTick 自动变慢为 1000 秒触发一次"
+        },
+        {
+          "key": "D",
+          "text": "在空闲任务里反复调用 `vTaskSuspendAll()` 强制冻结所有硬件外设时钟，同时保持 1ms SysTick 不停"
+        }
+      ],
+      "answer": "A",
+      "explanation": "Tickless Idle 的设计思路极其漂亮：假设当前所有任务都在睡觉，最近的一个任务（比如 3 秒采集一次 AHT20）还要等 3000 个 Tick 才醒。传统模式会傻傻地每秒被 SysTick 吵醒 1000 次、每次醒来发现“没人要跑”又接着睡，白白浪费唤醒能量；开启 `configUSE_TICKLESS_IDLE` 后，内核在空闲任务里算出“未来 3000ms 全员无事”，立刻**停掉 1ms SysTick**，给低功耗定时器（如 LPTIM 或 RTC WakeUp）定个 3000ms 的闹钟，然后安心让 MCU 一觉沉睡进 Stop 模式！等到 3000ms 到点（或中途被按键 EXTI 提前叫醒），根据实际睡了多久，调用 `vTaskStepTick()` 一次性把系统节拍计数器往前补齐，上层业务代码完全无感！"
+    },
+    {
+      "id": "v2-mcu-tkl-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "FreeRTOS",
+        "Tickless",
+        "Stop模式",
+        "时钟恢复"
+      ],
+      "question": "若要在 FreeRTOS Tickless 模式下让 STM32F407 进入更省电的 **Stop 模式**（而非默认只进 Sleep 模式），在重写 `vPortSuppressTicksAndSleep()` 钩子时必须特别处理哪两件事？",
+      "options": [
+        {
+          "key": "A",
+          "text": "把所有 FreeRTOS 任务栈全部搬进内部 Flash 保存，因为 Stop 模式会彻底清空全部片内 SRAM"
+        },
+        {
+          "key": "B",
+          "text": "改用 Stop 下仍工作的 RTC/LPTIM 替代会停摆的 SysTick 来定时唤醒，且唤醒退出 Stop 后立刻恢复 HSE+PLL 时钟树"
+        },
+        {
+          "key": "C",
+          "text": "必须关闭所有 EXTI 外部中断，因为 Tickless 模式下只允许由软件定时器唤醒 MCU"
+        },
+        {
+          "key": "D",
+          "text": "只需把 `configUSE_TICKLESS_IDLE` 设为 `1`，FreeRTOS 默认端口代码就会自动进入 Stop 并重配所有外设 PLL"
+        }
+      ],
+      "answer": "B",
+      "explanation": "把前面学过的 Stop 模式知识直接联动到 FreeRTOS：默认 `configUSE_TICKLESS_IDLE = 1` 只会用 SysTick 定时并进 **Sleep 模式**（因为一进 Stop 模式，主时钟一停 SysTick 自己也停转了，永远叫不醒！）。想在 Tickless 下进 Stop 模式，必须把 `configUSE_TICKLESS_IDLE` 设为 `2` 自定义 `vPortSuppressTicksAndSleep()`：① 改用由 LSE/LSI 驱动、Stop 下依然走时的 **RTC WakeUp 定时器**（或低功耗芯片的 LPTIM）定时；② 醒来第一时间重配 HSE+PLL 时钟，再按 RTC 实际走过的时间补齐 `xTickCount`！\n\nA 错在 Stop 模式保留 SRAM（Standby 才丢 SRAM）；C 错在外部按键 EXTI 恰恰是合法提前唤醒源；D 错在默认 `=1` 只进 Sleep 不进 Stop。"
+    },
+    {
+      "id": "v2-mcu-rmw-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "外设寄存器",
+        "rc_w0",
+        "清中断标志",
+        "读改写陷阱"
+      ],
+      "question": "翻看 STM32F407 参考手册发现定时器状态寄存器 `TIM2->SR` 的各个中断标志位属性标为 **`rc_w0`（读、写 0 清除，写 1 无效）**。当 `UIF`（bit0）置位进入更新中断，此时 `CC1IF`（bit1）恰巧在同一时刻也置位了。对比下面两种清 `UIF` 的写法，为什么 HAL 库强制采用写法二而禁用写法一？\n```c\n// 写法一：TIM2->SR &= ~TIM_SR_UIF;\n// 写法二：TIM2->SR =  ~TIM_SR_UIF;\n```",
+      "options": [
+        {
+          "key": "A",
+          "text": "两种写法在硬件上效果完全一致，HAL 库用写法二仅仅是为了少敲一个 `&` 字符"
+        },
+        {
+          "key": "B",
+          "text": "写法一因为使用了按位取反 `~` 无法通过 C 语言编译，必须去掉 `&` 才能编译"
+        },
+        {
+          "key": "C",
+          "text": "写法二会把 `TIM2->SR` 里除了 `UIF` 之外的所有标志位全部强制置为 1，从而立刻触发所有通道的中断"
+        },
+        {
+          "key": "D",
+          "text": "写法一读改写可能把刚置位的 `CC1IF` 误写 0 清掉；写法二对其他位写 1 无效，精准原子"
+        }
+      ],
+      "answer": "D",
+      "explanation": "这是看懂芯片参考手册寄存器访问属性（`rw` / `rc_w0` / `rc_w1` / `w`）的殿堂级真题！`TIMx->SR` 是 **`rc_w0`（写 0 清零，写 1 硬件完全忽略！）**。\n- 看写法一 `TIM2->SR &= ~TIM_SR_UIF`：CPU 先读 `SR`（假设此时 `UIF=1, CC1IF=0`，读到 `0x0001`）→ 恰在此时通道 1 捕获事件到来，硬件把 `CC1IF` 置为 `1` → CPU 接着把 `0x0001 & 0xFFFE = 0x0000` 写回 `SR`——**对 `CC1IF` 写了个 `0`，把刚刚来的捕获中断标志神不知鬼不觉给吞了！**\n- 看写法二 `TIM2->SR = ~TIM_SR_UIF`（即写入 `0xFFFFFFFE`）：只有 `UIF` 是 `0`（精准清掉），其他所有位全是 `1`（对 `rc_w0` 寄存器写 1 毫无副作用，绝不会误置位也绝不会误清除 `CC1IF`！），且单条 `STR` 指令原子完成！同理，对 `EXTI->PR` 这种 **`rc_w1`（写 1 清零，写 0 无效）** 寄存器，标准写法是直接 `EXTI->PR = EXTI_PR_PR0;` 而绝不用 `|=`！"
+    },
+    {
+      "id": "v2-mcu-rmw-2",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "EXTI",
+        "rc_w1",
+        "清中断标志",
+        "外设寄存器"
+      ],
+      "question": "STM32 的外部中断挂起寄存器 `EXTI->PR` 的属性为 **`rc_w1`（写 1 清除标志，写 0 无效）**。要精准清除 `EXTI0`（bit0）的挂起标志而不误伤同时到达的 `EXTI1`（bit1），下列写法唯一安全原子的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "`EXTI->PR &= ~(1U << 0);`"
+        },
+        {
+          "key": "B",
+          "text": "`EXTI->PR = ~(1U << 0);`"
+        },
+        {
+          "key": "C",
+          "text": "`EXTI->PR = (1U << 0);`"
+        },
+        {
+          "key": "D",
+          "text": "`EXTI->PR |= (1U << 0);`"
+        }
+      ],
+      "answer": "C",
+      "explanation": "趁热打铁把 `rc_w1`（Write-1-to-Clear）一并吃透！对于写 1 清零、写 0 无效的 `EXTI->PR`：\n- **C 正确**：`EXTI->PR = (1U << 0);` 只往 bit0 写 `1` 精准清掉 `EXTI0`，其余 31 位全写 `0`（完全无效，绝不误伤 `EXTI1`）；\n- **D 巨坑（极高诱导！）**：写 `EXTI->PR |= (1U << 0);` 会先把当前 `EXTI->PR` 读出来——如果此时 `EXTI1` 刚好也是 `1`，读到 `0b11`，或完再写回 `0b11`，**等于顺手往 bit1 也写了个 `1`，把没处理的 `EXTI1` 给误清掉了！**\n- **A 错**：往 bit0 写 `0` 根本清不掉，反而把其他原本是 `1` 的全写回 `1` 清掉了！\n- **B 错**：往除 bit0 外的所有位全写 `1`，把其他中断全清光了唯独留着 bit0 没清！"
+    },
+    {
+      "id": "v2-mcu-crc-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "CRC",
+        "Bootloader",
+        "Python上位机",
+        "校验"
+      ],
+      "question": "你在 STM32F407 Bootloader 中想开启片内硬件 CRC 外设校验 Python 上位机（用标准 `zlib.crc32()` 计算）发来的 375KB 固件，结果发现同一份数据两者算出来的 CRC32 完全对不上。最常见的原因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "F407 硬件固定 MPEG-2（大端 32 位、无位反转、无终异或），与 `zlib.crc32` 参数不同"
+        },
+        {
+          "key": "B",
+          "text": "只要两者都用了多项式 `0x04C11DB7`，无论初值、字节序还是反转设置如何，算出的 CRC32 必然完全相同"
+        },
+        {
+          "key": "C",
+          "text": "STM32 硬件 CRC 外设在每次计算完 4 字节后会自动把初值清零为 `0x00000000`"
+        },
+        {
+          "key": "D",
+          "text": "Python 的 `zlib.crc32()` 是 16 位校验算法，而 STM32 硬件是 32 位，两者永远无法互通"
+        }
+      ],
+      "answer": "A",
+      "explanation": "每个做过 STM32 Bootloader 配 Python 上位机的同学都踩过这个经典联调坑！虽然 STM32F4 硬件 CRC 和标准 IEEE 802.3（`zlib.crc32`）用的都是同一个多项式 `0x04C11DB7`、初值也都是 `0xFFFFFFFF`，但决定 CRC 结果的还有 3 个核心参数：**输入数据位宽/字节序、输入输出是否按位反转（RefIn/RefOut）、结果是否异或 `0xFFFFFFFF`（XorOut）**！STM32F4 的硬件 CRC 不支持配置位反转（F0/F3/H7 才加了 `REV_IN/REV_OUT` 可配位）也不做最终异或，所以要么上位机按 STM32 硬件规则（CRC-32/MPEG-2）算，要么板端写一个十几行的查表法软件 `crc32` 严格对齐 `zlib.crc32`！"
+    },
+    {
+      "id": "v2-mcu-fmc-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "FSMC",
+        "8080并口",
+        "LCD",
+        "地址映射"
+      ],
+      "question": "用 STM32F407 的 FSMC 外扩总线驱动一块 16 位 8080 并口 TFT-LCD 时，硬件常把 FSMC 的一根地址线（如 `FSMC_A16`）接到屏幕的 `RS/DC`（命令/数据选择）引脚。软件随后只需往地址 `0x6C000000` 写命令、往 `0x6C020000` 写像素数据即可。这种巧妙设计的底层原理是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "通过 FSMC 写 LCD 时必须先由软件手动翻转 `RS/DC` 引脚再延时 1ms，地址线 `A16` 只用于提供时钟信号"
+        },
+        {
+          "key": "B",
+          "text": "地址 `0x6C020000` 实际位于片内 Flash 尾部，CPU 写该地址会触发 SPI2 自动把数据转成串行发给屏幕"
+        },
+        {
+          "key": "C",
+          "text": "FSMC 硬件内部集成了专门的 ST7789/ILI9341 图形 GPU，写入地址 `0x6C020000` 会自动绘制中文和抗锯齿曲线"
+        },
+        {
+          "key": "D",
+          "text": "把并口 LCD 映射为片外 SRAM，`A16=0` 自动拉低 DC 发命令，`A16=1`（偏移 `0x20000`）发数据"
+        }
+      ],
+      "answer": "D",
+      "explanation": "这就是嵌入式硬件-软件协同的教科书级艺术！8080 并口 LCD 的读写时序（CS/RD/WR/16位数据线）和异步 SRAM 几乎一模一样，唯一多的那根 `DC/RS` 引脚用来区分发的是命令（0）还是数据（1）。把 `FSMC_A16` 接到 `DC` 后，向结构体 `LCD->REG`（地址 `A16=0`）赋值，FSMC 自动拉低 `DC` 并打出 16 位写时序；向 `LCD->RAM`（地址 `A16=1`）赋值，FSMC 自动拉高 `DC` 连续爆刷像素！而且注意 16 位外部存储器模式下，内部 HADDR 字节地址向右移 1 位对应外部地址线（`HADDR[25:1] → FSMC_A[24:0]`），所以 `FSMC_A16` 对应的是 `HADDR` 的 **bit17（`1 << 17 = 0x20000`）**，不是 `0x10000`！"
+    },
+    {
+      "id": "v2-mcu-vref-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "VREFINT",
+        "ADC校准",
+        "电池供电",
+        "传感器精度"
+      ],
+      "question": "一块锂电池直接给 STM32 供电（无稳压 LDO，`VDDA` 随电量从 3.3V 逐渐跌落到 2.7V）。如果软件仍按死值 `3.3V` 去套公式 `V = N × 3.3 / 4096` 换算外部传感器电压，读数会越用越偏高。利用 STM32 内部基准源 **`VREFINT`**（约 1.21V，不受 `VDDA` 跌落影响）反推真实 `VDDA` 的正确思路是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "当 `VDDA` 跌落时 `N_ref` 读数会同步变小，因此把 `N_ref` 直接当成电池电压即可，无需任何换算"
+        },
+        {
+          "key": "B",
+          "text": "直接把 `VREFINT` 引脚在芯片内部短接到 `VDDA`，就能把跌落的电池电压自动升压回 3.3V"
+        },
+        {
+          "key": "C",
+          "text": "`VREFINT` 仅用于给内部温度传感器供电，STM32 的 ADC 无法采集到 `VREFINT` 通道的数值"
+        },
+        {
+          "key": "D",
+          "text": "采内部 `VREFINT` 得 `N_ref`，结合校准值 `CAL` 算 `VDDA=3.3×CAL/N_ref`"
+        }
+      ],
+      "answer": "D",
+      "explanation": "非常巧妙的反向标定原理：随着电池电压 `VDDA`（即 ADC 参考尺子总长）往下跌，但内部带隙基准电压 `VREFINT`（约 1.21V）纹丝不动，所以用变短的尺子去量不变的 `1.21V`，ADC 采到的 `N_ref` 反而会**变大**！ST 出厂时在精确 `3.3V`（部分型号 `3.0V`）下已经帮你测好了每颗芯片独一无二的校准码值 `VREFINT_CAL` 固化在只读 System Memory 地址里。运行期一测 `N_ref`，按比例一除 `VDDA_real = 3.3 × VREFINT_CAL / N_ref`，哪怕电池从 3.3V 掉到 2.7V，你也能把真实 `VDDA` 算得毫厘不差，进而让所有外部模拟传感器读数保持精准！"
+    },
+    {
+      "id": "v2-mcu-opt-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "选项字节",
+        "RDP",
+        "读保护",
+        "量产安全"
+      ],
+      "question": "产品量产前为了防止竞争对手通过 SWD/JTAG 直接把你 STM32F407 里的固件读出来抄板，需要通过选项字节（Option Bytes）配置 Flash 读保护（RDP）。关于 RDP Level 0 / 1 / 2 的风险边界，下列说法完全正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "Level 2 和 Level 1 一样，只要拉高 `BOOT0` 进串口 ISP 执行一次全片擦除就能轻松解除保护恢复调试"
+        },
+        {
+          "key": "B",
+          "text": "Level 1 禁调试读且降级触发全擦（可复用）；Level 2 永久不可逆锁死调试口与选项字节"
+        },
+        {
+          "key": "C",
+          "text": "开启 Level 1 后芯片自身的 Bootloader 也无法再读写内部 Flash，因此无法兼容串口升级功能"
+        },
+        {
+          "key": "D",
+          "text": "Level 0 是最高安全级别，出厂默认即为永久不可逆加密状态"
+        }
+      ],
+      "answer": "B",
+      "explanation": "产线烧录和研发调试必须背死的一条保命红线：**开发板上千万不要手滑写 RDP Level 2（写入 `0xCC`）！** Level 2 是熔丝级永久锁死，一旦生效，SWD/JTAG、System Memory ISP、选项字节修改全部永久废除（只能靠你芯片里自己提前写好的 Bootloader 升级，如果 Bootloader 有 Bug 整颗芯片就彻底报废只能焊下来换新芯片！）。常规研发与量产保护用 **Level 1**（任意非 `0xAA` 且非 `0xCC` 值）：外部偷读不到 Flash，芯片内部自己跑的 Bootloader 照常能擦写 APP 升级（故 C 错），而且需要复用芯片时降回 Level 0 会硬件强制触发 Mass Erase 清空全部 Flash 既保了密又不废芯片！"
+    },
+    {
+      "id": "v2-mcu-thmb-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "Thumb-2",
+        "Cortex-M",
+        "指令集",
+        "代码密度"
+      ],
+      "question": "ARM Cortex-M3/M4（STM32F1/F4）采用的是 **Thumb-2** 指令集架构。相比早期 ARM7 需要在 32 位 ARM 状态和 16 位 Thumb 状态之间来回切换，Thumb-2 的核心优势是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "在单一指令状态下无缝混编 16 位和 32 位指令，既保持接近 16 位 Thumb 的高代码密度（省 Flash），又具备 32 位指令的高性能"
+        },
+        {
+          "key": "B",
+          "text": "所有指令全部强制固定为 64 位宽度，以便单条指令同时完成浮点乘加和内存搬运"
+        },
+        {
+          "key": "C",
+          "text": "Thumb-2 指令集取消了所有条件跳转指令，因此不需要硬件流水线分支预测"
+        },
+        {
+          "key": "D",
+          "text": "Cortex-M4 同时完整兼容旧 32 位 ARM 指令集，程序可以在 `main()` 中随时清零 PC 最低位切回 ARM 状态加速"
+        }
+      ],
+      "answer": "A",
+      "explanation": "Thumb-2 通过指令编码前缀让解码器直接识别当前是 16 位短指令还是 32 位长指令，在单一状态里自由混编，把 Flash 占用压低约 30% 的同时性能几乎不打折。并且再次串联起之前 Bootloader 跳转的知识点：**Cortex-M 系列根本不支持传统 ARM 状态（D 错）**，所以跳转目标函数地址的 bit0 必须恒为 `1`（标识 Thumb 状态），清零 bit0 会立刻触发 `UsageFault(INVSTATE)`！"
+    },
+    {
+      "id": "v2-mcu-priv-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "特权级",
+        "非特权级",
+        "SVC",
+        "Handler模式",
+        "Cortex-M"
+      ],
+      "question": "关于 ARM Cortex-M 内核的运行模式（Thread 线程模式 / Handler 处理者模式）与访问权限（特权级 Privileged / 非特权级 Unprivileged），下列说法准确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "非特权级任务可以直接关闭全局中断 `__disable_irq()` 以及修改 `SCB->VTOR` 向量表地址"
+        },
+        {
+          "key": "B",
+          "text": "Handler 模式恒特权；非特权 Thread 不能直接改 `CONTROL` 提权，须经 `SVC` 陷入特权态"
+        },
+        {
+          "key": "C",
+          "text": "所有外部外设中断都运行在非特权级下，只有 `main()` 主函数运行在特权级下"
+        },
+        {
+          "key": "D",
+          "text": "处于非特权级的 Thread 任务只需执行一句 `__set_CONTROL(0)` 就能随时自行切换回特权级"
+        }
+      ],
+      "answer": "B",
+      "explanation": "这就把 MCU 裸机/RTOS 权限隔离和以后你要学的 **Linux 用户态/内核态切换（系统调用）** 打通了底层血脉！在 Cortex-M 里，如果一个任务被降到了非特权级（`CONTROL.nPRIV = 1`），它就被剥夺了直接写 `SCB`/`NVIC`/`PRIMASK`/`CONTROL` 等系统核心寄存器的权限（D、A 错，强写直接忽略或触发 MemManage 异常！），就像 Linux 用户态程序不能直接关硬件中断一样。想做特权操作，唯一合法的门就是触发 **`SVC`（Supervisor Call）软中断** 陷入恒为特权级的 Handler 模式（FreeRTOS 启动第一个任务 `prvStartFirstTask()` 正是用 `SVC 0` 拉起第一个任务的！）。"
+    },
+    {
+      "id": "v2-mcu-mpu-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "MPU",
+        "内存保护",
+        "栈溢出",
+        "DMA"
+      ],
+      "question": "STM32F407/H7 内置了 **MPU（内存保护单元）**（注意不是 Linux 芯片上的 MMU）。下列哪项功能是 MPU **能够**做到、而哪项是只有 MMU 才能做到的？",
+      "options": [
+        {
+          "key": "A",
+          "text": "MPU 可做物理分区权限/XN/禁缓存保护，但不能做虚拟地址到物理地址的页表映射"
+        },
+        {
+          "key": "B",
+          "text": "MPU 可以为每个 FreeRTOS 任务建立独立的 4GB 虚拟地址空间，支持缺页中断和磁盘交换分区"
+        },
+        {
+          "key": "C",
+          "text": "MPU 可以自动扩大物理 SRAM 容量，把原本 128KB 的内存虚拟映射成 2MB 给应用使用"
+        },
+        {
+          "key": "D",
+          "text": "MPU 只能在芯片复位后的 Bootloader 阶段启用，进入 FreeRTOS 调度器后必须彻底关闭"
+        }
+      ],
+      "answer": "A",
+      "explanation": "把 **MPU（Memory Protection Unit）** 和 **MMU（Memory Management Unit）** 彻底分清，面试官问“STM32 能不能跑标准 Linux？”你就一针见血：**标准 Linux 依赖 MMU 做虚拟内存页表映射和进程地址空间隔离，STM32F4/H7 只有 MPU 没有 MMU，所以跑不了标准 Linux（只能跑 RTOS 或无虚拟内存的 uClinux）**！但 MPU 在高可靠单片机和 H7 开发中依然大有用武之地：① 在任务栈底下方划一块 32B 的 `NO_ACCESS` 保护带，一发生栈溢出瞬间硬件抓现行触发 `MemManage` 异常；② 在 STM32H7 上把 DMA 缓冲区所在 SRAM 配成 `Non-Cacheable`，彻底免去手写 Clean/Invalidate；③ 把 SRAM 标为 `XN`（Execute Never）防栈溢出代码注入。"
+    },
+    {
+      "id": "v2-mcu-fsm2-1",
+      "category": "单片机与STM32/RTOS",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "裸机调度",
+        "状态机",
+        "AHT20",
+        "BH1750",
+        "时间预算"
+      ],
+      "question": "在你的 STM32F103 裸机环境监测系统中，AHT20 单次测量转换需等待约 `80 ms`，BH1750 高分辨率采集需等待约 `120 ms`，同时主循环还需兼顾 LCD 刷新和 `< 1s` 的声光报警响应。如果不使用 RTOS，下列哪种裸机设计最符合时间片预算且响应最快？",
+      "options": [
+        {
+          "key": "A",
+          "text": "在主循环里发完 AHT20 触发命令后直接 `HAL_Delay(80)` 死等，读完再发 BH1750 命令并 `HAL_Delay(120)` 死等"
+        },
+        {
+          "key": "B",
+          "text": "直接忽略手册的 80ms 和 120ms 转换时间，发完命令下一微秒立刻强行读回 I2C 数据以提高主循环频率"
+        },
+        {
+          "key": "C",
+          "text": "用定时器维护 1ms 时基，将两个传感器拆为“发测量命令→记录时间戳立即返回→非阻塞轮询到期再读数据”的状态机，让主循环高速空转兼顾按键与报警"
+        },
+        {
+          "key": "D",
+          "text": "把 AHT20 的 80ms 延时和 BH1750 的 120ms 延时全都塞进 `TIM2_IRQHandler` 中断服务函数里执行，彻底解放主循环"
+        }
+      ],
+      "answer": "C",
+      "explanation": "完美提炼你 STM32F103 裸机监测项目的核心调度思想！传感器内部 ADC 转换那 80ms 和 120ms 是器件自己干活，MCU 压根不需要干等着！把阻塞的 `HAL_Delay(80)` 拆成状态机：**`STATE_TRIGGER` 发完 I2C 触发命令记下 `t_start = g_ms_tick` 立刻切到 `STATE_WAIT` 并返回主循环**；主循环飞快地继续跑按键扫描、LCD 局部刷新、超阈值声光报警判断；直到 `(uint32_t)(g_ms_tick - t_start) >= 80U` 到点，再进 `STATE_READ` 读走数据！这样甚至可以让 AHT20 和 BH1750 并行在各自芯片内部转换，主循环响应延迟压到毫秒级，这就是裸机多任务协作调度的最高境界！"
+    },
+    {
+      "id": "v2-bus-uart-1",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "UART",
+        "帧格式",
+        "LSB",
+        "串口"
+      ],
+      "question": "使用示波器或逻辑分析仪抓取 STM32 标准 UART（配置为 `8N1`：8 位数据、无校验、1 位停止位）发送字节 `0x53`（二进制 `0101_0011`）的 TX 引脚波形。从空闲状态开始，TX 线上按时间先后顺序出现的比特电平序列是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "空闲低 → 起始位 `1` → `1, 1, 0, 0, 1, 0, 1, 0`（LSB 先发）→ 停止位 `0`"
+        },
+        {
+          "key": "B",
+          "text": "空闲高 → 起始位 `0` → `0, 1, 0, 1, 0, 0, 1, 1`（MSB 先发）→ 停止位 `1`"
+        },
+        {
+          "key": "C",
+          "text": "空闲高 → 起始位 `0` → `1, 1, 0, 0, 1, 0, 1, 0`（LSB 先发）→ 停止位 `1`"
+        },
+        {
+          "key": "D",
+          "text": "空闲高 → 起始位 `1` → `0, 1, 0, 1, 0, 0, 1, 1`（MSB 先发）→ 停止位 `0`"
+        }
+      ],
+      "answer": "C",
+      "explanation": "抓逻辑分析仪波形排串口故障必须刻在脑子里的三条物理规范：① UART 空闲态恒为**高电平（1）**；② 起始位拉低为 **`0`**（产生一个清晰的下降沿唤醒接收端对齐采样时钟），停止位拉高为 **`1`**（确保下一字节到来前必有一次高→低跳变）；③ 数据位严格按 **LSB First（低位先发）**！把 `0x53 = 0b0101_0011` 从最右边的 bit0 往左读出，就是 `1, 1, 0, 0, 1, 0, 1, 0`！顺便对比记忆：**I2C 是 MSB First，SPI 默认也是 MSB First（可配），只有 UART 是 LSB First**。"
+    },
+    {
+      "id": "v2-bus-uart-2",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "UART",
+        "波特率",
+        "计算推演",
+        "Bootloader"
+      ],
+      "question": "在你的 Bootloader 串口升级中，若 UART 配置为 `115200 bps`、`8N1` 格式（无校验、1 停止位），在不计任何协议包头和 ACK 握手等待的纯理论极限下，传输 `375 KB`（`384,000` 字节）固件至少需要约多少秒？",
+      "options": [
+        {
+          "key": "A",
+          "text": "约 `40.0` 秒（按每字节 12 bit 帧长计算）"
+        },
+        {
+          "key": "B",
+          "text": "约 `3.3` 秒（按每字节 1 bit 计算）"
+        },
+        {
+          "key": "C",
+          "text": "约 `26.7` 秒（按每字节 8 bit 计算）"
+        },
+        {
+          "key": "D",
+          "text": "约 `33.3` 秒（按每字节 10 bit 帧长计算）"
+        }
+      ],
+      "answer": "D",
+      "explanation": "非常贴近你简历里的真实数字（你的 375KB 固件实测约 **37 秒**完成升级！）：`8N1` 格式每发 1 字节有效数据，总线上实际要跑 `1 起始位 + 8 数据位 + 1 停止位 = 10 bit`！因此 `115200 bps` 的最大有效字节吞吐率是 `115200 / 10 = 11520 字节/秒`。算一下：`384,000 / 11,520 = 33.33 秒`！加上逐包协议头、CRC 字节、扇区擦写和逐包 ACK 往返耗时多出约 3.7 秒，总共 37 秒——数学和你的实测严丝合缝！面试官如果问“你 375KB 升级 37 秒瓶颈在哪儿”，你脱口而出“115200bps 理论极限就 33.3 秒，总线利用率已高达 90%，提速空间在切 460800/921600bps 或加大单包 payload”，直接降维打击！"
+    },
+    {
+      "id": "v2-bus-uart-3",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "UART",
+        "ORE溢出错误",
+        "HAL库",
+        "串口卡死",
+        "排错"
+      ],
+      "question": "在 STM32 使用 HAL 库 `HAL_UART_Receive_IT()` 接收 ESP32 高速串口数据时，跑着跑着突然发现串口彻底收不到任何新数据了（中断再也不进），但发送依然正常。调试查看 `USART->SR` 发现 **`ORE = 1`（Overrun Error 溢出错误）**。最常见的诱因与根治办法是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "只需把串口波特率从 115200 提高到 921600，就能彻底杜绝 `ORE` 接收溢出错误发生"
+        },
+        {
+          "key": "B",
+          "text": "高优中断阻塞致旧 `DR` 未读触发 `ORE`，HAL 自动停收，须在错误回调清 `ORE` 并重启"
+        },
+        {
+          "key": "C",
+          "text": "`ORE = 1` 表示串口 TX 和 RX 线在 PCB 上接反了，必须拿烙铁飞线交换两根引脚才能恢复"
+        },
+        {
+          "key": "D",
+          "text": "STM32 硬件在 `ORE = 1` 时会自动永久烧断 RX 引脚内部保险丝，芯片必须重新上电才能恢复"
+        }
+      ],
+      "answer": "B",
+      "explanation": "STM32 HAL 库串口接收“跑几小时莫名哑火”的头号经典元凶就是 **`ORE`（Overrun Error）**！当另一个高优先级中断（或擦 Flash / 长临界区）耽误了 CPU 超过 1 个字节时间（115200bps 下仅 `87 μs`！），新字节到达移位寄存器而上一字节还在 `DR` 里没读走，硬件立刻置位 `ORE`。更要命的是：在 HAL 库里一旦发生 `ORE`/`FE`/`NE` 错误，`HAL_UART_IRQHandler` 会把接收状态机直接置回 `READY` 并**关掉 `RXNE` 中断**！如果你没实现 `HAL_UART_ErrorCallback()` 清标志并重新拉起接收，串口就永远装死了！根治双保险：**改用循环 DMA 接收大幅放宽容错窗口 + 务必在 `HAL_UART_ErrorCallback` 中清错并重启接收**。"
+    },
+    {
+      "id": "v2-bus-i2c1-1",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "I2C",
+        "起始停止信号",
+        "时序",
+        "逻辑分析仪"
+      ],
+      "question": "用逻辑分析仪排查 AHT20 / BH1750 的 I2C 通信波形时，如何一眼精准识别出 I2C 协议规定的 **START（起始）**、**STOP（停止）** 以及 **有效数据位** 的合法采样规则？",
+      "options": [
+        {
+          "key": "A",
+          "text": "SDA 高电平时：SCL 下降沿为 START、上升沿为 STOP；每个字节的 ACK 位由发送方自己拉低确认"
+        },
+        {
+          "key": "B",
+          "text": "SCL 高时 SDA 降为 START、升为 STOP；传数据时 SDA 仅在 SCL 低时变、高时保持稳定"
+        },
+        {
+          "key": "C",
+          "text": "START 和 STOP 由独立的片选线 CS 电平跳变决定，SDA 在 SCL 任意时刻均可自由翻转"
+        },
+        {
+          "key": "D",
+          "text": "SCL 低电平时：SDA 下降沿为 START、上升沿为 STOP；数据传输期间 SDA 必须在 SCL 高电平时完成翻转"
+        }
+      ],
+      "answer": "B",
+      "explanation": "就凭这一句话就能徒手看懂任何 I2C 波形和手撸软件模拟 I2C：\n- **规则区（传数据）**：**SCL 高电平期间，SDA 必须稳如泰山**供接收方采样；SDA 只能在 **SCL 低电平**期间偷偷改变电平；\n- **打破规则即控制信号**：如果在 **SCL 高电平**期间 SDA 居然跳变了——往下跳（高→低）就是 **START**，往上跳（低→高）就是 **STOP**！\n- **ACK 应答**：每发完 8 位数据后的第 9 个 SCL 时钟，**发送方释放 SDA，由接收方拉低 SDA（`0`）表示 ACK**，保持高（`1`）表示 NACK（A 错把收发方搞反了）。"
+    },
+    {
+      "id": "v2-bus-i2c1-2",
+      "category": "通信协议与总线",
       "type": "single",
       "difficulty": 3,
       "tags": [
         "I2C",
-        "时钟拉伸",
-        "从机"
+        "上拉电阻",
+        "RC时间常数",
+        "单板硬件"
       ],
-      "question": "I2C 从机使用时钟拉伸（clock stretching）是为了？",
+      "question": "在 STM32 挂接 AHT20 和 BH1750 的 I2C 总线上（总线分布电容约 `100 pF`，跑 `400 kHz` 快速模式），硬件误焊了两颗 `100 kΩ` 的超大上拉电阻。用示波器观察 SCL/SDA 波形并分析通信失败原因，最贴合实际的现象是？",
       "options": [
         {
           "key": "A",
-          "text": "拉低 SCL 让主机等待"
+          "text": "上拉阻值过大导致拉低时的灌电流暴增至数百毫安，直接烧毁 STM32 的 I2C 开漏下管"
         },
         {
           "key": "B",
-          "text": "拉高 SDA 发送数据"
+          "text": "上拉阻值过大导致 RC 充电时间常数极大，高电平上升沿被严重拖缓成斜坡/三角波，高电平未达阈值即被下拉致通信失败"
         },
         {
           "key": "C",
-          "text": "直接终止通信"
+          "text": "只要开启 STM32 引脚内部 40kΩ 上拉电阻，400kHz 快速模式就绝不会受外部上拉阻值影响"
         },
         {
           "key": "D",
-          "text": "提高 I2C 的频率"
+          "text": "上拉阻值越大上升沿越陡峭，通信失败是因为 `100 kΩ` 引起了严重的高频振铃过冲"
+        }
+      ],
+      "answer": "B",
+      "explanation": "把模电 `τ = R × C` 融进 I2C 排错！开漏总线拉低靠 MOS 管导通（阻值仅几十 Ω，下降沿极快），但**变高完全靠上拉电阻对总线寄生电容 `C_bus` 充电**！算一下时间常数：`100 kΩ × 100 pF = 10 μs`——而 `400 kHz` I2C 一个完整周期才 **`2.5 μs`**（高电平仅约 1μs）！电压还没爬到 1V，下一个下降沿就已经来了，示波器上看就是锯齿状矮三角波，芯片根本识别不出高电平！同理，内部 40kΩ 上拉对 400kHz 也太弱（C 错）。实战上拉阻值需要折中权衡：**不能太大（拖慢上升沿）也不能太小（拉低时灌电流过大费电、低电平抬高超过 `V_IL`）**，3.3V 下 100kHz 常用 `4.7 kΩ`，400kHz 常用 `2.2 kΩ`！"
+    },
+    {
+      "id": "v2-bus-i2c1-3",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "I2C",
+        "AHT20",
+        "排错",
+        "NACK"
+      ],
+      "question": "你在 STM32F103 裸机监测项目里排查 AHT20 上电首读失败，抓逻辑分析仪发现主机发完 START 和 7 位地址加写位（`0x70`）后，第 9 个时钟周期 SDA 保持高电平（**NACK**）。按你简历的“供电、I2C 总线、器件状态、应用数据”四层排查法，以下哪项**不可能**是导致此处地址阶段 NACK 的原因？",
+      "options": [
+        {
+          "key": "A",
+          "text": "AHT20 内部的温湿度 20 位换算公式写错了除数 `2^20`，导致应用层温度算成了负数"
+        },
+        {
+          "key": "B",
+          "text": "软件把 7 位地址 `0x38` 忘记左移 1 位直接当成 8 位字节发了出去，总线发的是 `0x38` 而非 `0x70`"
+        },
+        {
+          "key": "C",
+          "text": "AHT20 刚上电未等够手册要求的稳定初始化时间（约 20~40ms），器件内核尚未就绪响应地址"
+        },
+        {
+          "key": "D",
+          "text": "传感器焊反/虚焊、供电欠压，或者 SCL/SDA 接反导致从机根本没识别到有效 START 与地址"
         }
       ],
       "answer": "A",
-      "explanation": "**为什么需要**：从机可能来不及处理（如要等数据准备好），而主机按固定速率推进，从机可主动拉住时钟让主机暂停，准备好再放开。\n\n**怎么做到**：从机在应答/传输中把 SCL 拉低，主机检测到 SCL 被占就等待，直到从机释放，再继续。\n\n**类比**：像下属说“等我一下”，按下暂停键，上司停在原地等其准备好再继续。\n\n**STM32 对应**：主机驱动要支持时钟拉伸，否则遇到会拉伸的从机可能读错；硬件 I2C 一般自动处理。\n\n**易错点**：拉的是 SCL 时钟线不是 SDA 数据线，目的是暂停不是提速或终止。"
+      "explanation": "按分层隔离定位的思维一秒排除：地址字节后的第 9 个时钟就收到 **NACK**，说明**物理层/链路层压根没和从机握上手**！可能的原因集中在下三层：① 供电未稳或器件刚上电还在复位窗口（AHT20 上电须等 40ms，且刚测完 80ms 转换中也可能 NACK）；② HAL 库要求传左移后的 8 位地址 `0x38 << 1 = 0x70`，漏左移直接发 `0x38` 是新手第一大坑；③ 硬件接线/虚焊/上拉缺失。而 A 项是早已读回 6 字节之后的应用层数学换算，根本不会导致地址阶段 NACK！"
     },
     {
-      "id": "nh-036",
-      "category": "单片机",
+      "id": "v2-bus-i2c2-1",
+      "category": "通信协议与总线",
       "type": "single",
-      "difficulty": 2,
+      "difficulty": 3,
       "tags": [
         "I2C",
-        "重复起始",
-        "读写"
+        "多主仲裁",
+        "线与",
+        "开漏"
       ],
-      "question": "I2C 重复起始（repeated start）常用于？",
+      "question": "I2C 总线上挂了两个主设备 Master1 和 Master2，某时刻两者几乎同时发起传输：Master1 发送高电平 `1`，Master2 发送低电平 `0`。关于 I2C 的多主总线仲裁机制，下列描述正确的是？",
       "options": [
         {
           "key": "A",
-          "text": "降低通信速率"
+          "text": "I2C 总线靠外部专门的仲裁控制线 `ARB` 决定主权，SDA 线不参与仲裁判断"
         },
         {
           "key": "B",
-          "text": "给总线做复位"
+          "text": "两台主机会发生物理碰撞导致波形损坏，双方必须同时发 STOP 退避随机时间后重新发包"
         },
         {
           "key": "C",
-          "text": "更换从机地址"
+          "text": "发送高电平 `1` 的 Master1 优先级更高赢得仲裁，强制把 Master2 踢下总线复位"
         },
         {
           "key": "D",
-          "text": "不释放总线，切换读写"
+          "text": "线与使总线为 `0`，Master1 回读不符自动退仲裁变从机，Master2 零丢字节无损续发"
         }
       ],
       "answer": "D",
-      "explanation": "**为什么需要**：像读传感器寄存器，要先写寄存器地址再读数据，中间若 STOP 再 START，别的主机可能抢占总线；用重复起始可在不释放总线的情况下发起新传输并改方向。\n\n**怎么做到**：在没有 STOP 的情况下再发一次 START + 地址（R/W 位改变），总线一直被当前主机占用。\n\n**类比**：像同一次对话里先交代“要哪个”再问“是多少”，中间不挂断，别人插不进来。\n\n**STM32 对应**：读 EEPROM/传感器寄存器的标准时序，主机驱动用 repeated start 保证原子性。\n\n**易错点**：它不复位总线、不降低速率，也不更换从机地址，主要是保持占用并切换读写方向。"
+      "explanation": "I2C 和 CAN 共享同一个极优雅的思想——**线与（Wired-AND）非破坏性逐位仲裁**！因为开漏总线上只要有一家拉低 `0`，整条 SDA 线就是 `0`（低电平占优）。每个主机在发数据的同时都在回读 SDA 实际电平：发 `0` 的 Master2 回读到 `0` 一切如常，**一个比特都没坏，继续无损往下发**；而发 `1`（释放 SDA）的 Master1 回读却发现线上是 `0`，立刻明白“有别人也在说话而且人家赢了”，立马闭嘴退出主控态、安静等待 STOP 信号！全程零冲突重传、零字节损毁（B 把 I2C 和老式以太网 CSMA/CD 混为一谈）。"
     },
     {
-      "id": "nh-037",
-      "category": "单片机",
+      "id": "v2-bus-i2c2-2",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "I2C",
+        "时钟延展",
+        "Clock Stretching",
+        "软件模拟I2C"
+      ],
+      "question": "部分智能 I2C 传感器（从机）在来不及准备好数据时，会使用协议允许的 **时钟延展（Clock Stretching）** 机制。如果用 STM32 软件模拟 I2C（Bit-Banging）驱动这类从机，忽略时钟延展会造成什么问题？底层物理过程是什么？",
+      "options": [
+        {
+          "key": "A",
+          "text": "从机忙时拉低 SCL 暂停时钟；主机释放 SCL 后须轮询确认其真变高才能继续"
+        },
+        {
+          "key": "B",
+          "text": "时钟延展只存在于 SPI 总线中，I2C 的 SCL 只能由主机单向驱动，从机无权拉低 SCL"
+        },
+        {
+          "key": "C",
+          "text": "从机忙时会拉低主机芯片的 NRST 复位引脚，强迫主机重新上电等待"
+        },
+        {
+          "key": "D",
+          "text": "从机忙时会主动把 SCL 频率提高 10 倍，提醒主机加快读取速度清空缓冲区"
+        }
+      ],
+      "answer": "A",
+      "explanation": "为什么连 I2C 的 **SCL 时钟线** 也必须配成开漏（Open-Drain）而不是推挽？答案就是 **多主时钟同步 + 从机时钟延展（Clock Stretching）**！当从机内部 ADC 还没算完或处理不过来时，从机直接用开漏下管把 SCL 拽在低电平不撒手；主机把 SCL 释放为高后，必须先**回读 SCL 引脚电平**确认从机已经松手（SCL 真的爬上高电平了，同时别忘加超时防死等！），再往下走半个周期。如果你的软件模拟 I2C 偷懒把 SCL 配成推挽或者不回读直接盲延时往下打脉冲，不仅通信全乱套，还可能直接把主机推挽上管和从机下拉管干短路！"
+    },
+    {
+      "id": "v2-bus-i2c2-3",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "I2C",
+        "总线死锁",
+        "9个SCL脉冲",
+        "可靠性"
+      ],
+      "question": "在 STM32 正在读取 I2C 传感器数据字节的第 3 位（恰巧传感器正在输出低电平 `0` 拉住 SDA）的瞬间，STM32 意外发生看门狗复位或调试器热复位重启了！重启后发现硬件 I2C 永远报 `BUSY` 无法通信，万用表测得 SCL 为高、SDA 被死死拉在 `0V`。最标准的软件自恢复手段是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "把 SDA 引脚临时切成强推挽输出高电平 `1`，强行把传感器拉低的 SDA 硬拽回 3.3V"
+        },
+        {
+          "key": "B",
+          "text": "在代码里连续调用 10 次 `HAL_I2C_DeInit()` 和 `HAL_I2C_Init()`，STM32 硬件复位就能自动让外部传感器释放 SDA"
+        },
+        {
+          "key": "C",
+          "text": "无法通过软件恢复，只能让硬件工程师重新给整块主板拔插电源线断电重启"
+        },
+        {
+          "key": "D",
+          "text": "临时切开漏 GPIO 模拟最多 9 个 SCL 脉冲直到 SDA 弹高，补发 STOP 再重配硬件 I2C"
+        }
+      ],
+      "answer": "D",
+      "explanation": "这是嵌入式面试（尤其是传感器驱动岗！）最顶级的实战救命招——**I2C 9-Clock 死锁恢复**！还原死锁现场：STM32 突然复位了，但**从机传感器没断电**，它还傻傻地停在“发第 3 个 bit（低电平 `0`）”的状态里死拽着 SDA 等主机给剩下的时钟脉冲！主机重启后硬件 I2C 一看 SDA 是低的，直接判“总线正忙 `BUSY`”拒绝发 START，两边彻底死锁！\n\n解法极其巧妙：主机刚上电初始化 I2C 前（或超时检测到 `BUSY` 时），先把 SCL/SDA 切为普通开漏 GPIO，**手动敲出最多 9 个 SCL 时钟脉冲**（最坏情况从机还剩 8 位数据 + 1 位等待主机 NACK 才会松手！），一边敲一边检测 SDA 何时弹回高电平，一旦 SDA 释放立刻手动补一个 **STOP** 让从机状态机干净归零，然后再交回硬件 I2C 外设！\n\nB 错在只复位了 STM32 没复位外部从机；A 强推挽硬拽会造成电源短路烧毁芯片 IO！"
+    },
+    {
+      "id": "v2-bus-spi-1",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "SPI",
+        "CPOL",
+        "CPHA",
+        "模式匹配",
+        "ST7789"
+      ],
+      "question": "配置 STM32 的 SPI2 驱动外设（如 ST7789 屏幕或 W25Q64 Flash）时，必须与器件手册严格匹配 `CPOL`（时钟极性）和 `CPHA`（时钟相位）。当配置为 **Mode 3（`CPOL=1, CPHA=1`）** 时，SCK 的空闲电平与数据采样边沿分别是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "空闲为高电平，在第一个跳变沿（下降沿）采样数据"
+        },
+        {
+          "key": "B",
+          "text": "空闲为低电平，在第二个跳变沿（下降沿）采样数据"
+        },
+        {
+          "key": "C",
+          "text": "空闲为低电平，在第一个跳变沿（上升沿）采样数据"
+        },
+        {
+          "key": "D",
+          "text": "空闲为高电平，在第二个跳变沿（上升沿）采样数据"
+        }
+      ],
+      "answer": "D",
+      "explanation": "背死两句极简口诀，SPI 四种模式 3 秒推演零失误：\n- **`CPOL`（极性）决定空闲电平**：`0` = 空闲低电平，`1` = 空闲高电平；\n- **`CPHA`（相位）决定第几个边沿采样**：`0` = 第 1 个边沿采样，`1` = 第 2 个边沿采样！\n套进 **Mode 3（`CPOL=1, CPHA=1`）**：空闲高电平 → 第 1 个边沿必然是下降沿（数据移出变化），**第 2 个边沿必然是上升沿（锁存采样）**！顺带记住 **Mode 0（`0,0`：空闲低、上升沿采）** 和 **Mode 3（`1,1`：空闲高、上升沿采）** 是嵌入式芯片最常用的两种模式——你会发现它们俩都是在**上升沿采样**，所以不少 Flash（如 W25Qxx）同时兼容 Mode 0 和 Mode 3；而很多 ST7789 无 CS 模组固定要求 Mode 3，配成 Mode 0 就会花屏错位！"
+    },
+    {
+      "id": "v2-bus-spi-2",
+      "category": "通信协议与总线",
       "type": "single",
       "difficulty": 2,
       "tags": [
         "SPI",
         "全双工",
-        "MOSI"
+        "移位寄存器",
+        "Dummy字节"
       ],
-      "question": "SPI 为什么能同时收发（全双工）？",
+      "question": "用 STM32 的 SPI 读取外部 Flash（如 W25Q64）或加速度计寄存器时，哪怕主机根本不想给从机发有效数据，代码里依然必须调用 `SPI_TransmitReceive` 发送等量的无效字节（如 `0xFF` Dummy Byte）才能把从机数据读回来。根本硬件原因是？",
       "options": [
         {
           "key": "A",
-          "text": "独立 MOSI 和 MISO 两线"
+          "text": "因为外部传感器规定必须收到连续 `0xFF` 作为暗号密码，才会解锁内部寄存器允许主机读取"
         },
         {
           "key": "B",
-          "text": "它采用半双工轮流而已啊"
+          "text": "因为 SPI 是半双工总线，必须先发一个字节占位再切换方向把数据从同一根线收回来"
         },
         {
           "key": "C",
-          "text": "它靠时钟分时复用而已啊"
+          "text": "STM32 的 SPI 硬件不支持单向只读，发送 `0xFF` 只是 HAL 库软件强加的多余参数"
         },
         {
           "key": "D",
-          "text": "它只有一根数据线而已啊"
+          "text": "SPI 是主从环形移位寄存器，须主机写 `DR` 触发 SCK 脉冲才能把从机位摇回 MISO"
         }
       ],
-      "answer": "A",
-      "explanation": "**为什么能同时**：主机出从机入用 MOSI，从机出主机入用 MISO，两条独立数据线各走一个方向，配合同一 SCK，一个时钟沿两边同时移位，收发并行。\n\n**怎么做到**：主从各一个移位寄存器首尾相连成环，每来一个 SCK 沿交换一位，发一字节同时收一字节。\n\n**类比**：像两条单向车道并排，一来一往同时进行，不是一条车道轮流放行。\n\n**STM32 对应**：SPI 收发常写 DR 触发时钟，读 DR 取收到的字节，即使只发不收也要读走数据防阻塞。\n\n**易错点**：单线/分时/半双工是 I2C 或特殊 SPI 模式；标准全双工靠 MOSI、MISO 两条独立线。"
+      "answer": "D",
+      "explanation": "把 SPI 主机和从机想象成两个首尾相连的 8 位移位寄存器转盘：SCK 时钟脉冲**只能由主机产生**，而且主机 SPI 硬件只有在软件往发送缓冲区 `TX` 塞进一个字节时，才会驱动时钟发生器打出 8 个 SCK 脉冲！每打 1 个脉冲，主机通过 MOSI 推出 1 位的同时，从机通过 MISO 推回 1 位——**收发永远同时发生、1 进 1 出**！所以想“只读 4 字节”，主机就必须发 4 个 Dummy 字节（常选 `0xFF` 或 `0x00`）去把 32 个 SCK 脉冲“摇”出来，顺便把从机里的 4 字节给转回主机 `RX` 寄存器。"
     },
     {
-      "id": "nh-038",
-      "category": "单片机",
+      "id": "v2-bus-spi-3",
+      "category": "通信协议与总线",
       "type": "single",
-      "difficulty": 1,
+      "difficulty": 3,
       "tags": [
         "SPI",
-        "CS",
-        "片选"
+        "DMA",
+        "CS片选",
+        "BSY标志",
+        "ST7789"
       ],
-      "question": "SPI 一主多从，靠什么选择当前通信的从机？",
+      "question": "在你的 STM32F407 天气时钟中，用 SPI2+DMA1 给 ST7789 刷屏时，软件手动控制 `CS` 片选引脚（发前拉低、发完拉高）。如果在 **DMA1 传输完成中断（TCIF）** 触发的瞬间就立刻把 `CS` 拉高（或立刻翻转 `DC` 命令/数据脚），偶发最后 1~2 个像素丢失或花屏。根因与正确做法是？",
       "options": [
         {
           "key": "A",
-          "text": "用不同时钟频率"
+          "text": "ST7789 屏幕不需要 `CS` 引脚，只要在传输中途把 `CS` 一直保持高电平就能彻底消除花屏"
         },
         {
           "key": "B",
-          "text": "用不同从机地址"
+          "text": "因为 `CS` 是用 `GPIO->BSRR` 拉高的速度太慢，必须改用 `GPIO->ODR |=` 才能跟上 DMA 完成中断"
         },
         {
           "key": "C",
-          "text": "靠 SCK 时钟"
+          "text": "DMA1 传输完成中断触发得太晚，必须改在 DMA 半满中断（HTIF）里提前拉高 `CS` 才能对齐末像素"
         },
         {
           "key": "D",
-          "text": "CS 片选，每从机一根"
+          "text": "DMA 完成只说明末字节刚进 `TX` 缓冲，拉高 `CS`/切 `DC` 前须等 `TXE=1` 且 `BSY=0`"
         }
       ],
       "answer": "D",
-      "explanation": "**为什么用片选**：SPI 没有设备地址，靠一根独立的 CS（NSS）低电平选中某个从机，未选中的从机 MISO 呈高阻、不参与，所以一条总线挂多个从机。\n\n**怎么做到**：每个从机各接一根主机 GPIO 作 CS，通信前拉低对应 CS、结束拉高，其余保持高。\n\n**类比**：像用点名按钮分别呼叫不同的人，按到谁谁才应答，没被点到的保持安静。\n\n**STM32 对应**：CS 通常用普通 GPIO 软件控制，比硬件 NSS 更灵活，方便挂多个从机。\n\n**易错点**：SPI 无地址（区别于 I2C），选从机靠 CS 不是靠地址或频率，SCK 只做同步。"
+      "explanation": "这是用 SPI+DMA 刷屏幕/写 Flash 时 99% 的工程师都踩过的极品时序坑！搞清这条物理流水线：\n`SRAM ──(DMA)──▶ SPI_DR (TX缓冲) ──▶ 硬件移位寄存器 ──▶ MOSI/SCK 引脚`\n当 DMA 触发完成中断（TCIF）时，只说明 DMA 刚刚把**最后一个半字塞进了 `SPI_DR`**，此时硬件移位寄存器里很可能还有最后 16 个比特正在吭哧吭哧往 MOSI 引脚上打时钟！如果你这一微秒就迫不及待把 `CS` 拉高（或者把 ST7789 的 `DC` 脚从数据切回命令准备发下一条指令），最后 1 个像素直接被腰斩砍断！正确铁律：**在拉高 `CS` 或切换 `DC` 引脚之前，必须检查 `while (SPI2->SR & SPI_SR_BSY);`（HAL 库 `HAL_SPI_TxCpltCallback` 内部正是等完 `BSY==0` 才回调的，但自己裸写 DMA 中断时极易漏掉！）**。"
     },
     {
-      "id": "nh-039",
-      "category": "单片机",
+      "id": "v2-bus-can1-1",
+      "category": "通信协议与总线",
       "type": "single",
       "difficulty": 2,
       "tags": [
-        "RTC",
-        "32.768k",
-        "备份域"
+        "CAN",
+        "差分电平",
+        "显性隐性",
+        "物理层"
       ],
-      "question": "RTC 实时时钟为什么常用 32.768kHz 晶振？",
+      "question": "关于高速 CAN 总线（ISO 11898，使用 `CAN_H` 和 `CAN_L` 两根差分线）的物理电平与逻辑位定义，下列描述完全准确的是？",
       "options": [
         {
           "key": "A",
-          "text": "频率最高，计时最准"
+          "text": "显性电平代表逻辑 `1`（压差 `2V`）；隐性电平代表逻辑 `0`（压差 `0V`），空闲时总线处于显性态"
         },
         {
           "key": "B",
-          "text": "它的功耗最大了啊"
+          "text": "当一个节点发隐性 `1`、另一节点同时发显性 `0` 时，两路电平相互抵消导致总线出现 `1V` 非法态"
         },
         {
           "key": "C",
-          "text": "2 的 15 次幂，便于分频"
+          "text": "显性逻辑 `0`（压差 `≈2V`）；隐性逻辑 `1`（压差 `≈0V`），总线空闲时处于隐性态"
         },
         {
           "key": "D",
-          "text": "能直接驱动 CPU"
+          "text": "CAN 总线靠单端 `CAN_H` 对地电压高低判断 `0/1`，`CAN_L` 只是普通备用电源地线"
         }
       ],
       "answer": "C",
-      "explanation": "**为什么是这个频率**：32768 = 2¹⁵，用 15 级二进制分频就能精确得到 1Hz（每秒一次），电路简单、计数准确，且低频晶振功耗小、适合长期供电。\n\n**怎么做到**：LSE 32.768kHz 经 RTC 预分频（异步+同步）产生 1Hz 秒计数，驱动日历。\n\n**类比**：选一个能被 2 整除 15 次的数，像齿轮逐级减半，最后正好每秒走一格。\n\n**STM32 对应**：RTC 属备份域，配 VBAT 电池，主电源断电后仍走时，唤醒可由 RTC 闹钟/WUTR 触发。\n\n**易错点**：它不是高频（高频更耗电），也不驱动 CPU；选它是因为便于分频且低功耗。"
+      "explanation": "牢记 CAN 物理层核心映射：**显性（Dominant）= 逻辑 `0`（`V_diff = CAN_H - CAN_L ≈ 2V`）；隐性（Recessive）= 逻辑 `1`（`V_diff ≈ 0V`，总线空闲时处于隐性态）**！因为收发器靠压差 `CAN_H - CAN_L` 判别信号，外界电磁干扰同时耦合到双绞线两根线上产生的共模电压会被直接相减抵消，这就是 CAN 在汽车发动机舱强干扰下依然稳如泰山的物理根基。同时“显性 `0` 覆盖隐性 `1`”的线与特性，直接撑起了整个 CAN 总线的无损仲裁机制！"
     },
     {
-      "id": "nh-040",
-      "category": "单片机",
+      "id": "v2-bus-can1-2",
+      "category": "通信协议与总线",
       "type": "single",
       "difficulty": 2,
       "tags": [
-        "接口选型",
-        "I2C",
-        "SPI"
+        "CAN",
+        "非破坏性仲裁",
+        "帧ID",
+        "优先级"
       ],
-      "question": "板上短距离连一个传感器，最省引脚、靠地址寻址的接口是？",
+      "question": "在 CAN 总线上，节点 X 试图发送标准数据帧（ID = `0x102`），节点 Y 在同一微秒试图发送标准数据帧（ID = `0x105`），节点 Z 试图发送同 ID 的远程帧（ID = `0x102`, `RTR = 1`）。经逐位仲裁后，最终赢得总线发送权的是？",
       "options": [
         {
           "key": "A",
-          "text": "SPI 四线，无地址"
+          "text": "三个节点全部碰撞退避，等待随机毫秒后再重新竞争总线"
         },
         {
           "key": "B",
-          "text": "I2C 两线，且有地址"
+          "text": "节点 X（`0x102` 数据帧），ID 小优先且数据帧优于远程帧"
         },
         {
           "key": "C",
-          "text": "CAN 差分，远距离"
+          "text": "节点 Z（`0x102` 远程帧），因为远程帧请求数据比普通数据帧享有更高硬件特权"
         },
         {
           "key": "D",
-          "text": "UART 两线，点对点"
+          "text": "节点 Y（`0x105`），因为帧 ID 数值越大优先级越高"
         }
       ],
       "answer": "B",
-      "explanation": "**为什么选 I2C**：板内短距离、引脚紧张时，I2C 只需 SDA、SCL 两根线，设备靠 7/10 位地址区分，同总线可挂多个器件，最省引脚。\n\n**权衡**：代价是速率比 SPI 低、协议相对复杂；要高速选 SPI，要远距离多节点选 CAN，点对点简单通信选 UART。\n\n**类比**：I2C 像一条共用小道加门牌号，SPI 像多条专线，CAN 像抗干扰长途干线。\n\n**STM32 对应**：EEPROM、温湿度、OLED 常用 I2C；高速 ADC/Flash 用 SPI；工业组网用 CAN。\n\n**易错点**：题目强调“省引脚+有地址”，正是 I2C；SPI 无地址、UART 点对点、CAN 面向远距离。"
+      "explanation": "把 CAN 仲裁法则一次吃透（面试百分百必考）：\n1. 因为显性 **`0`** 盖过隐性 **`1`**，仲裁段从最高位（MSB）逐位比拼，谁先发出 `0` 谁就赢——所以 **ID 数值越小，优先级越高**！对比 `0x102`（`...0010`）和 `0x105`（`...0101`），节点 Y 在倒数第 3 位发 `1` 却回读到 `0`，立刻自动退出仲裁转为接收态；\n2. 节点 X 和节点 Z 的 11 位 ID 一模一样，紧接着比拼紧随 ID 后的 **`RTR` 位**：**数据帧 `RTR = 0`（显性），远程帧 `RTR = 1`（隐性）**！于是节点 X 的显性 `0` 压倒节点 Z 的隐性 `1`，最终节点 X 毫发无损赢得总线直接发完！同理，同前 11 位 ID 时标准帧（`IDE=0`）优先于扩展帧（`IDE=1`）。"
     },
     {
-      "id": "nh-041",
-      "category": "单片机",
+      "id": "v2-bus-can1-3",
+      "category": "通信协议与总线",
       "type": "single",
       "difficulty": 2,
       "tags": [
-        "Flash",
-        "擦除",
-        "存储"
+        "CAN",
+        "帧格式",
+        "标准帧",
+        "扩展帧",
+        "DLC"
       ],
-      "question": "往 STM32 内部 Flash 写数据，为什么要先擦除？",
+      "question": "关于经典 CAN 2.0A/2.0B 数据帧结构的描述，下列说法正确的是？",
       "options": [
         {
           "key": "A",
-          "text": "擦除会扩大其容量"
+          "text": "CAN 帧头包含源节点地址和目标节点地址字段，采用点对点单播寻址"
         },
         {
           "key": "B",
-          "text": "擦除能提高写入速度"
+          "text": "CAN 数据帧的 ACK 槽由发送节点自己填充显性 `0`，用来告诉接收方数据已发完"
         },
         {
           "key": "C",
-          "text": "只能 1 写 0，擦除全 1"
+          "text": "标准帧 ID 为 8 位、扩展帧 ID 为 16 位，单帧最多携带 64 字节有效载荷"
         },
         {
           "key": "D",
-          "text": "不擦除会损坏 Flash"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么必须先擦**：Flash 编程的物理特性是只能把位从 1 改成 0，无法把 0 直接写回 1；而擦除操作把整个单元恢复成全 1，之后才能按需把某些位写成 0。\n\n**怎么做到**：写流程是先解锁、按扇区擦除（全 1）、再半字/字编程，最后上锁。\n\n**类比**：像用铅笔在纸上写，只能涂黑不能涂白，要改就得先把整页擦干净再写。\n\n**STM32 对应**：掉电保存参数、OTA 标志、固件升级都要按“擦—写”流程，且代码在 Flash 上运行时不能擦自己正在执行的扇区。\n\n**易错点**：擦除不为提速、不扩容量，不擦也不会损坏，只是不擦无法保证写入正确。"
-    },
-    {
-      "id": "nh-042",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "Flash",
-        "扇区",
-        "擦除"
-      ],
-      "question": "内部 Flash 擦除的最小单位通常是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "擦除一个字节"
-        },
-        {
-          "key": "B",
-          "text": "整片必须全擦"
-        },
-        {
-          "key": "C",
-          "text": "擦除一个位"
-        },
-        {
-          "key": "D",
-          "text": "扇区或页，不能按字节"
+          "text": "标准 ID 11 位、扩展 ID 29 位，单帧数据段最多携带 **8 字节**载荷"
         }
       ],
       "answer": "D",
-      "explanation": "**为什么按块擦**：Flash 擦除电路按扇区/页整体施加高压，无法只擦单个字节，所以最小擦除单位是扇区（F1 中大容量型号为页）。\n\n**怎么做到**：改某字节前要先把它所在扇区整体擦除，常需先读出该扇区数据、改完再整体写回。\n\n**类比**：像一块黑板只能整格擦，不能只擦一个字，要改就得把整格清掉重写。\n\n**STM32 对应**：F4 各扇区大小不一（有 16K/64K/128K），做参数存储要选合适扇区并做磨损均衡。\n\n**易错点**：不能按字节/位擦，但也不必每次擦整片，只擦对应扇区即可。"
+      "explanation": "经典 CAN 2.0 必须记准这三个核心参数：**11 位标准 ID / 29 位扩展 ID / 最多 8 字节数据**（CAN FD 才扩展到最多 64 字节，故 C 错）。特别注意 **A 和 B 是面试极爱考的概念辨析**：\n- CAN 是**面向消息内容广播**的，帧里根本没有“源地址/目标地址”（A 错），ID 代表的是“这条消息是什么含义以及有多紧急”（比如 `0x100` 代表电机转速），总线上所有节点都收到，靠各自硬件过滤器决定要不要收；\n- **ACK 槽（B 错）**：发送节点在 ACK 槽发的是**隐性 `1`**，总线上**只要有任意一个其他正常节点**正确通过了 CRC 校验，就会在这个时隙把总线拉成**显性 `0`** 应答！这也是为什么你拿**单块 STM32 开发板不接第二个 CAN 节点**直接跑 Normal 模式发包一定会疯狂重发并报错（没人给你拉 ACK 显性 `0`！单板自测必须切 Loopback 回环模式！）。"
     },
     {
-      "id": "nh-043",
-      "category": "单片机",
+      "id": "v2-bus-can2-1",
+      "category": "通信协议与总线",
       "type": "single",
-      "difficulty": 2,
+      "difficulty": 3,
       "tags": [
-        "Flash",
-        "寿命",
-        "擦写次数"
+        "CAN",
+        "波特率",
+        "位定时",
+        "计算推演"
       ],
-      "question": "内部 Flash 为什么不能频繁擦写同一个位置？",
+      "question": "在 STM32F407 上（`APB1 = 42 MHz`），配置 `CAN1` 预分频器 `Prescaler = 6`、`BS1 = 11 Tq`、`BS2 = 2 Tq`（固定同步段 `Sync_Seg = 1 Tq`）。此时 CAN 总线的实际波特率与采样点位置分别是？",
       "options": [
         {
           "key": "A",
-          "text": "会降低 CPU 主频"
+          "text": "波特率 `1 Mbps`，采样点位于 `78.6%`（`11/(1+11+2)`）"
         },
         {
           "key": "B",
-          "text": "擦写次数有限，超限失效"
+          "text": "波特率 `250 kbps`，采样点位于 `85.7%`（`(1+11)/(1+11+2)`）"
         },
         {
           "key": "C",
-          "text": "会让芯片发热"
+          "text": "波特率 `500 kbps`，采样点位于 `85.7%`（`(1+11)/(1+11+2)`）"
         },
         {
           "key": "D",
-          "text": "会减少 SRAM"
+          "text": "波特率 `500 kbps`，采样点位于 `14.3%`（`2/(1+11+2)`）"
         }
       ],
-      "answer": "B",
-      "explanation": "**为什么有寿命**：每次擦写都靠高压隧穿改变浮栅电荷，反复操作会磨损氧化层，使单元保持电荷能力下降，典型规格约 1 万次（数据手册为准），超限后可能存不住数据。\n\n**怎么应对**：用磨损均衡（wear leveling）把写入分散到不同扇区/地址，配合 EEPROM 模拟或外扩 EEPROM 存高频变量。\n\n**类比**：像一张纸反复擦写会破，轮流用不同区域能让整体用得更久。\n\n**STM32 对应**：频繁更新的参数不要固定写一个地址，掉电高频存储优先用 EEPROM/FRAM。\n\n**易错点**：限制来自擦写磨损，不是发热，也不影响主频或 SRAM。"
+      "answer": "C",
+      "explanation": "直接手算两步秒杀 CAN 波特率配参：\n1. **单个时间份额 `Tq`**：`f_Tq = 42 MHz / 6 = 7 MHz`；一个完整的位时间包含 `Sync_Seg(固定 1) + BS1(11) + BS2(2) = 14 Tq`；因此波特率 = `7,000,000 / 14 = 500,000 bps = 500 kbps`！\n2. **采样点位置**：位于 `BS1` 结束、`BS2` 开始的交界处，即 `(1 + BS1) / (1 + BS1 + BS2) = 12 / 14 = 85.7%`！符合 CiA 汽车行业推荐标准（≤500kbps 推荐 87.5%，800kbps 推荐 80%，1Mbps 推荐 75%），能给总线传播延迟和相位重同步留足余量！"
     },
     {
-      "id": "nh-044",
-      "category": "单片机",
+      "id": "v2-bus-can2-2",
+      "category": "通信协议与总线",
       "type": "single",
       "difficulty": 2,
       "tags": [
-        "看门狗",
-        "复位",
+        "CAN",
+        "硬件过滤器",
+        "掩码模式",
+        "列表模式"
+      ],
+      "question": "STM32 的 bxCAN 控制器内置多组硬件过滤器，支持 **掩码模式（Mask Mode）** 与 **列表模式（List Mode）**。如果总线上有几百种不同 ID 的报文，而你的节点只想放行 ID 为 `0x200 ~ 0x207` 这一连续区间的 8 个标准帧、其余全部由硬件直接丢弃不打扰 CPU，最省过滤器资源的配置方式是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "用 1 组**掩码模式**：基准 ID `0x200`、掩码 `0x7F8`（高 8 位匹配、低 3 位忽略）"
+        },
+        {
+          "key": "B",
+          "text": "使用**列表模式**把 `0x200` 填进去即可自动匹配到 `0x207` 的全部 8 个 ID"
+        },
+        {
+          "key": "C",
+          "text": "关闭所有硬件过滤器，让全部报文进入接收中断后由 CPU 用 `if` 过滤最省总线带宽"
+        },
+        {
+          "key": "D",
+          "text": "使用掩码模式并把掩码全设为 `0x000`，就能精确只放行 `0x200 ~ 0x207`"
+        }
+      ],
+      "answer": "A",
+      "explanation": "把掩码逻辑像子网掩码一样理解：掩码里为 **`1` 的位必须与基准 ID 严格一致**，为 **`0` 的位表示“不关心（任意 0/1 都放行）”**！`0x200 ~ 0x207` 的 11 位二进制高 8 位完全相同（`010_0000_0xxx`），只有最低 3 位在 `000 ~ 111` 变化。所以基准 ID 填 `0x200`、11 位掩码填 `0b111_1111_1000 = 0x7F8`，只用 **1 组过滤器**就能精准放行这 8 个 ID，把其余无关报文挡在硬件门外，极大减轻 CPU 中断负担！（注：STM32 过滤器寄存器对齐配置时别忘了把 11 位标准 ID 左移 5 位放到高 bit[15:5]！）\n\nD 错在掩码全 `0x000` 是“全都不关心”，会把总线上**所有报文全部放行**（调试抓包时常用）。"
+    },
+    {
+      "id": "v2-bus-can2-3",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "CAN",
+        "Bus-Off",
+        "错误计数",
         "可靠性"
       ],
-      "question": "看门狗为什么能在程序跑飞时复位系统？",
+      "question": "某车载或工业 CAN 节点因为线束偶发短路干扰，发送错误计数器 **`TEC` 飙升超过 `255`**，节点进入 **Bus-Off（总线关闭）** 状态，彻底不再向总线发任何报文。关于 CAN 的错误界定机制与 Bus-Off 恢复策略，下列说法正确的是？",
       "options": [
         {
           "key": "A",
-          "text": "直接修复错误代码"
+          "text": "进入 Bus-Off 后硬件立刻物理烧毁 CAN 收发器芯片，只能更换新主板才能重新通信"
         },
         {
           "key": "B",
-          "text": "不按时喂狗就复位"
+          "text": "进入 Bus-Off 是为了把该节点的发射功率加大一倍强行盖过总线干扰，无需恢复处理"
         },
         {
           "key": "C",
-          "text": "自动重启计数器"
+          "text": "按错误计数从主动→被动→Bus-Off 隔离故障防拖垮总线，开 `ABOM` 或重初始化可自恢复"
         },
         {
           "key": "D",
-          "text": "提高主频跳过死循环"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**原理**：看门狗是一个独立递减计数器，正常程序要在它减到 0 前“喂狗”重装；一旦程序跑飞/死循环没喂，计数器归零就触发系统复位，把系统拉回已知启动状态。\n\n**它解决什么**：不修复 bug，而是在软件失控后自动重启，避免设备永久卡死，是无人值守设备的最后防线。\n\n**类比**：像定时打卡，正常就一直按，一旦没人打卡（死机），系统自动重启。\n\n**STM32 对应**：主循环或专门任务里喂狗，注意别在中断里无条件喂，否则主程序卡死也喂狗、看门狗失效。\n\n**易错点**：它只负责复位，不重启计数器、不提主频、更不能修复代码。"
-    },
-    {
-      "id": "nh-045",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "IWDG",
-        "WWDG",
-        "看门狗"
-      ],
-      "question": "独立看门狗 IWDG 和窗口看门狗 WWDG 的主要区别是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "IWDG 只能停止模式用"
-        },
-        {
-          "key": "B",
-          "text": "这两个看门狗完全相同的啊"
-        },
-        {
-          "key": "C",
-          "text": "WWDG 用独立时钟运行"
-        },
-        {
-          "key": "D",
-          "text": "IWDG 独立时钟，WWDG 限窗口"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**IWDG**：由独立低速时钟 LSI 驱动，主时钟故障也能跑，一旦启动基本停不下来，适合要求最可靠的超时复位。\n\n**WWDG**：用 APB 时钟，要求喂狗时刻必须落在“窗口”内——太早喂（计数器还在上限之上）或太晚（快减到 0）都复位，因此还能检测程序跑太快/时序异常。\n\n**类比**：IWDG 像独立闹钟，只看有没有超时；WWDG 像规定只能在一个时间窗内打卡，太早太晚都不行。\n\n**STM32 对应**：抗时钟故障选 IWDG，要检测时序违规选 WWDG，可同时使用。\n\n**易错点**：两者不同；独立时钟是 IWDG 不是 WWDG，IWDG 也不是只能在停止模式用。"
-    },
-    {
-      "id": "nh-046",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "BOR",
-        "POR",
-        "复位"
-      ],
-      "question": "欠压复位 BOR 的作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "降低静态功耗"
-        },
-        {
-          "key": "B",
-          "text": "电压低于阈值时保持复位"
-        },
-        {
-          "key": "C",
-          "text": "给电池充电"
-        },
-        {
-          "key": "D",
-          "text": "提高供电电压"
-        }
-      ],
-      "answer": "B",
-      "explanation": "**为什么需要**：上电/掉电瞬间电压缓慢爬升或跌落，若在电压不足时 CPU 就执行，逻辑和 Flash 读取可能出错。BOR 监测电源，电压低于阈值就强制保持复位，等电压稳定且高于阈值才放行。\n\n**怎么做到**：硬件比较电源电压与 BOR 阈值，欠压时拉复位，阈值可在选项字节中选择档位。\n\n**类比**：像水压不足时机器不启动，等水压够了才允许工作，防止半吊子运行出错。\n\n**STM32 对应**：BOR 比 POR/PDR 更精细、可设阈值，是保证上电可靠和掉电安全的关键。\n\n**易错点**：它只做监测复位，不升压、不省电、不充电。"
-    },
-    {
-      "id": "nh-047",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "MPU",
-        "内存保护",
-        "Cortex-M"
-      ],
-      "question": "Cortex-M 的 MPU 内存保护单元主要用来做什么？",
-      "options": [
-        {
-          "key": "A",
-          "text": "做浮点运算"
-        },
-        {
-          "key": "B",
-          "text": "加快内存访问速度"
-        },
-        {
-          "key": "C",
-          "text": "设区域权限，防非法访问"
-        },
-        {
-          "key": "D",
-          "text": "增加 SRAM 容量"
+          "text": "STM32 的 CAN 控制器在 `ABOM = 0`（默认关闭自动离线管理）时也会自动脱离 Bus-Off，软件无需干预"
         }
       ],
       "answer": "C",
-      "explanation": "**为什么需要**：把地址空间划分成若干区域，分别设可读/写/可执行、缓存属性和特权等级，防止野指针、栈溢出或任务越界访问不该碰的内存/外设，触发 MemManage 异常。\n\n**怎么做到**：配置区域基址、大小、子区域禁用和访问权限，非法访问立即产生 fault，而不是默默破坏数据。\n\n**类比**：像给不同房间设门禁和权限，越界开门立刻报警，而不是等东西被偷才发现。\n\n**STM32 对应**：RTOS 任务隔离、栈溢出检测、关键寄存器保护常用 MPU，配合 HardFault/MemManage 定位。\n\n**易错点**：MPU 是保护不是提速，不增容量，也不做浮点（那是 FPU）。"
+      "explanation": "CAN 之所以能在汽车安全领域称王，这套**三级容错自我隔离机制**功不可没：一旦某个故障节点（比如短路或时钟漂移）疯狂往总线上吐垃圾错帧，它的 `TEC`（发送错误计数）每次发错 `+8`、发对 `-1`，超过 127 降为“错误被动（不再主动发主动错误帧打断别人）”，超过 255 直接自我断网进 **Bus-Off**，保护整车其他几十个正常 ECU 不被一颗老鼠屎拖死！\n\n工程必踩坑就在 **D 选项**：CubeMX 里 `AutoBusOff (ABOM)` 默认常常是 `DISABLE`！如果不开 `ABOM = ENABLE` 且软件没做 Bus-Off 监控恢复，现场哪怕被静电打进一次 Bus-Off，线束明明早已正常了，节点却会**永远哑巴装死**直到断电重启！量产项目务必配好 `ABOM` 或按车规实现“快恢复/慢恢复”状态机。"
     },
     {
-      "id": "nh-048",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 1,
-      "tags": [
-        "FPU",
-        "浮点",
-        "Cortex-M4"
-      ],
-      "question": "FPU 浮点运算单元的作用是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "产生系统时钟"
-        },
-        {
-          "key": "B",
-          "text": "保护内存区域"
-        },
-        {
-          "key": "C",
-          "text": "硬件加速浮点运算"
-        },
-        {
-          "key": "D",
-          "text": "管理中断优先级"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么需要**：没有 FPU 时，float 运算靠软件库函数一条条整数指令模拟，很慢；FPU 用专门硬件和寄存器（s0-s31）一条指令完成浮点加减乘除，大幅提速。\n\n**怎么做到**：Cortex-M4F/M7 带单精度 FPU，编译时开 -mfloat-abi=hard，浮点参数走 FPU 寄存器。\n\n**类比**：像给数学运算配了专用计算器，本来要手算很多步，现在一次出结果。\n\n**STM32 对应**：电机 PID、滤波、传感器融合等浮点密集算法受益明显；进中断/任务切换要保存 FPU 上下文（惰性压栈）。\n\n**易错点**：FPU 只做浮点，不保护内存（MPU）、不产生时钟、不管中断。"
-    },
-    {
-      "id": "nh-049",
-      "category": "单片机",
+      "id": "v2-bus-rs485-1",
+      "category": "通信协议与总线",
       "type": "single",
       "difficulty": 2,
       "tags": [
-        "RDP",
-        "读保护",
-        "Flash"
+        "RS485",
+        "RS232",
+        "差分传输",
+        "通信距离"
       ],
-      "question": "Flash 选项字节设置读保护 RDP 主要为了？",
+      "question": "对比工业现场常见的 **RS232** 与 **RS485** 串行物理层标准，下列说法完全准确的是？",
       "options": [
         {
           "key": "A",
-          "text": "增加 Flash 容量"
+          "text": "两线制 RS485 支持收发双方在同一微秒全双工双向并发通信，不需要控制收发方向引脚"
         },
         {
           "key": "B",
-          "text": "降低其功耗"
+          "text": "RS232 单端负逻辑点对点约 15m；RS485 两线差分半双工抗干扰强，可达 1200m 多点组网"
         },
         {
           "key": "C",
-          "text": "提高 Flash 速度"
+          "text": "RS232 支持一条总线上并联 32 个从机同时通信，而 RS485 只能连接一主一从两个点对点设备"
         },
         {
           "key": "D",
-          "text": "防止固件被非法读出"
-        }
-      ],
-      "answer": "D",
-      "explanation": "**为什么需要**：Flash 里是可执行固件，若不保护，别人用调试器直接读出就能复制代码。RDP 分等级，等级 1 阻止调试接口读 Flash，等级 2 进一步永久关闭调试/启动相关功能。\n\n**注意**：从保护级别解除（降到 0）会触发整片 Flash 擦除，防止先保护再偷走代码；写保护(WRP)则防止扇区被误擦写。\n\n**类比**：像给固件加锁，没钥匙读不出来，强行解锁会把内容清空。\n\n**STM32 对应**：量产产品一般开 RDP 等级 1 防抄板，调试阶段保持等级 0。\n\n**易错点**：RDP 是安全保护，不提速、不扩容量、不省电。"
-    },
-    {
-      "id": "nh-050",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 3,
-      "tags": [
-        "CSS",
-        "时钟安全",
-        "HSE"
-      ],
-      "question": "时钟安全系统 CSS 检测到 HSE 失效后会怎样？",
-      "options": [
-        {
-          "key": "A",
-          "text": "提高 HSE 频率"
-        },
-        {
-          "key": "B",
-          "text": "自动切 HSI 并告警"
-        },
-        {
-          "key": "C",
-          "text": "直接复位关机"
-        },
-        {
-          "key": "D",
-          "text": "关闭所有外设"
+          "text": "RS485 和 UART 一样采用 0V/3.3V 单端 TTL 电平，只是软件协议头里多了节点地址字段"
         }
       ],
       "answer": "B",
-      "explanation": "**为什么需要**：外部晶振 HSE 可能因损坏/停振而失效，若系统 PLL 锁在 HSE 上会导致时钟丢失。CSS 持续监测 HSE，一旦失效立即把系统时钟切到内部 HSI，保证 CPU 继续运行，并产生可屏蔽中断（CSSI）让软件处理。\n\n**怎么做到**：使能 CSS 后硬件自动切换，软件在中断里可关闭 PLL、重新配时钟、进入安全状态或记录故障。\n\n**类比**：像主电源断了自动切备用电源并报警，设备不停摆。\n\n**STM32 对应**：对时钟可靠性要求高的产品（汽车/工业）会开 CSS，配合看门狗保证容错。\n\n**易错点**：默认是切 HSI 继续运行而非直接关机复位，也无法提高已坏的 HSE，更不会关掉所有外设。"
+      "explanation": "把 TTL UART、RS232、RS485 三者彻底分清：它们在 STM32 芯片内部**用的都是同一个 UART 外设控制器**（帧格式全是 8N1 起始+数据+停止），区别全在外部**电平转换收发器芯片**（如 MAX232 vs MAX485/SP3485）！RS232 靠拉高单端摆幅（±12V）略微抗干扰，但依然以公共地线为参考，拉长超过 15 米地电位差就把信号淹没了；RS485 改用 A/B 两线**差分传输**（`V_A - V_B > +0.2V` 判 `1`，`< -0.2V` 判 `0`），共模干扰直接相减抵消，轻松跑上千米、一条总线手拉手挂 32~256 个从机（Modbus RTU 最经典载体）！"
     },
     {
-      "id": "nh-051",
-      "category": "单片机",
+      "id": "v2-bus-rs485-2",
+      "category": "通信协议与总线",
       "type": "single",
       "difficulty": 3,
       "tags": [
-        "启动流程",
-        "向量表",
-        "MSP"
+        "RS485",
+        "半双工",
+        "DE引脚",
+        "TC标志",
+        "TXE标志"
       ],
-      "question": "MCU 复位后，执行 main 之前最先做的是？",
+      "question": "在 STM32 驱动半双工 RS485 收发器（如 SP3485，`DE=1` 发送、`DE=0` 接收）时，代码写成：\n```c\nRS485_TX_EN(); // 拉高 DE\nfor (int i = 0; i < len; i++) {\n    while (!(USART1->SR & USART_SR_TXE));\n    USART1->DR = buf[i];\n}\nRS485_RX_EN(); // 立刻拉低 DE 切回接收！\n```\n实测发现从机总是丢掉每帧数据的**最后一个字节**（导致 CRC 校验永远失败）。最根本的根因与修法是？",
       "options": [
         {
           "key": "A",
-          "text": "直接运行 main"
+          "text": "`USART_SR_TXE` 是接收非空标志位，把 `TXE` 改成 `RXNE` 就能正常发完最后一个字节"
         },
         {
           "key": "B",
-          "text": "开启全局中断"
+          "text": "`TXE=1` 仅表 `DR` 空、末字节仍在移位，拉低 `DE` 切接收前必须等待 **`TC=1`**"
         },
         {
           "key": "C",
-          "text": "取向量表首项设主栈"
+          "text": "应该在发完最后一个字节前提前 1 字节拉低 `DE`，否则从机回复太快会撞车"
         },
         {
           "key": "D",
-          "text": "初始化外设时钟"
-        }
-      ],
-      "answer": "C",
-      "explanation": "**为什么先设栈**：复位后还没有任何 C 运行环境，而函数调用、局部变量都要靠栈，所以硬件第一件事就是从向量表第 0 项载入初始主栈指针 MSP，第二项才是复位处理函数地址并跳转。\n\n**启动顺序**：设 MSP → 执行 Reset_Handler → 初始化数据段/清零 bss（SystemInit 配时钟）→ 最后才调 main，全局中断通常在 main 里或启动末尾才开。\n\n**类比**：像开工前先搭好工作台（栈），再准备材料，最后才正式干活。\n\n**STM32 对应**：startup_xxx.s 里 `__Vectors` 第一项是 `__initial_sp`，第二项 `Reset_Handler`，理解它能看懂启动文件。\n\n**易错点**：不是一复位就进 main；时钟/中断初始化都在设栈之后。"
-    },
-    {
-      "id": "nh-052",
-      "category": "单片机",
-      "type": "single",
-      "difficulty": 2,
-      "tags": [
-        "向量表",
-        "MSP",
-        "中断"
-      ],
-      "question": "中断向量表最前面两项分别是？",
-      "options": [
-        {
-          "key": "A",
-          "text": "栈顶、堆底地址"
-        },
-        {
-          "key": "B",
-          "text": "初始 MSP、复位函数"
-        },
-        {
-          "key": "C",
-          "text": "时钟、中断函数"
-        },
-        {
-          "key": "D",
-          "text": "main、初始化函数"
+          "text": "SP3485 的 `DE` 引脚切换需要耗时 1 秒，必须在循环里每发 1 个字节就 `HAL_Delay(1000)`"
         }
       ],
       "answer": "B",
-      "explanation": "**为什么这样排**：向量表是“异常号 → 处理函数地址”的数组，位置 0 被硬件特殊用作初始 MSP（不是函数地址），位置 1 是复位异常处理，之后依次是 NMI、HardFault、各外设 IRQ。\n\n**怎么用**：发生异常时，硬件按异常号在表中取地址跳转；复位时则取第 0、1 项。\n\n**类比**：像一张通讯录，第一格放“栈起点”，第二格放“复位入口”，后面每个异常各占一格。\n\n**STM32 对应**：启动文件里向量表顺序固定，新增中断要在对应槽位填 ISR 名字，否则进默认中断。\n\n**易错点**：首项是栈指针不是函数；main/时钟/堆都不在向量表前两项。"
+      "explanation": "这道题和前面 SPI+DMA 切 `CS` 等 `BSY=0` 是**一脉相承的双胞胎神坑**！记住 STM32 UART 发送的两个黄金标志位：\n- **`TXE`（Transmit Data Register Empty）**：发送缓冲 `DR` 空了，可以往里塞下一个字节（用于**连续塞数据**，保持总线背靠背无间隔满速发）；\n- **`TC`（Transmission Complete）**：不仅 `DR` 空了，而且**移位寄存器里最后 1 个字节的停止位也已经实打实送出 TX 引脚了**！\n发完最后一个字节写入 `DR` 后如果立刻拉低 `DE`，移位寄存器才发了半个起始位就被收发器一刀切断，从机收到的末字节直接残废！所以切 RS485 方向前（或发完进 Stop 低功耗前！），铁律必须等 **`while (!(USART1->SR & USART_SR_TC));`**（如果是 DMA 发 RS485，同样要在 UART 的 `TC` 回调而不是 DMA 回调里切回接收！）。"
     },
     {
-      "id": "nh-053",
-      "category": "单片机",
+      "id": "v2-bus-rs485-3",
+      "category": "通信协议与总线",
       "type": "single",
-      "difficulty": 2,
+      "difficulty": 3,
       "tags": [
-        "NVIC",
-        "优先级分组",
-        "中断"
+        "RS485",
+        "偏置电阻",
+        "失效保护",
+        "抗干扰"
       ],
-      "question": "NVIC 把优先级拆成抢占和子优先级，靠什么决定两者位数？",
+      "question": "一条半双工 RS485 总线上所有节点都处于接收态（全部收发器关闭驱动，总线空闲高阻）时，如果没有外接失效保护偏置电阻（或收发器无内置真失效保护），A、B 两线差分电压趋近于 `0V`，落在标准不确定区（`-200mV ~ +200mV`）。这在工程现场最容易引起什么怪现象？",
       "options": [
         {
           "key": "A",
-          "text": "优先级分组配置"
+          "text": "收发器输出随噪声随机抖动，导致串口在总线空闲时不断误收乱码与帧错误"
         },
         {
           "key": "B",
-          "text": "中断号大小"
+          "text": "A、B 压差为 0V 等价于逻辑 `1` 空闲态，因此任何收发器都完全不需要上下拉偏置电阻"
         },
         {
           "key": "C",
-          "text": "栈的大小"
+          "text": "STM32 的 UART 会自动把波特率清零并锁死在低功耗待机态"
         },
         {
           "key": "D",
-          "text": "外设时钟配置"
+          "text": "所有节点的 RS485 收发器会因为压差为 0V 立刻过流发热烧毁"
         }
       ],
       "answer": "A",
-      "explanation": "**为什么要分组**：优先级位宽有限（如 F1 用高 4 位），需要在“可嵌套层数（抢占位）”和“同抢占内排队数（子优先级位）”之间分配，分组就决定各占几位。\n\n**怎么做到**：设置 SCB->AIRCR 的 PRIGROUP（如 Group2 = 2 位抢占 + 2 位子优先级），整个系统一般只设一次分组，再给每个中断写优先级。\n\n**类比**：像固定数量的名额，决定几档“可插队”、几档“排队顺序”。\n\n**STM32 对应**：HAL_NVIC_SetPriorityGrouping，分组前后不一致会导致抢占/子优先级判断混乱。\n\n**易错点**：由分组决定，与中断号、外设时钟、栈大小无关。"
+      "explanation": "标准 RS485 接收器阈值是 `+200mV` 判 `1`、`-200mV` 判 `0`，中间的 **`-200mV ~ +200mV` 是未定义不确定区**！总线空闲时挂着 120Ω 终端电阻会把 A、B 拉到几乎 `0V`，只要工厂变频器吹过一点电磁干扰，收发器输出 `RO` 就莫名其妙掉一下低电平——UART 立刻以为来了个“起始位 `0`”，疯狂触发接收中断吐出一堆幽灵 `0x00` 和 Framing Error！硬件标准解法：在总线一端给 **A 线上拉到 VCC、B 线下拉到 GND**（失效保护偏置电阻，使空闲压差稳稳高于 `+200mV` 保持逻辑 `1`），或者直接选用内置真失效保护（门限设为 `-200mV ~ -50mV`，0V 稳判为 `1`）的现代 RS485 芯片！"
     },
     {
-      "id": "nh-054",
-      "category": "单片机",
+      "id": "v2-bus-proto-1",
+      "category": "通信协议与总线",
       "type": "single",
       "difficulty": 2,
       "tags": [
-        "抢占优先级",
-        "子优先级",
-        "嵌套"
+        "自定义协议",
+        "Bootloader",
+        "粘包拆包",
+        "帧结构"
       ],
-      "question": "抢占优先级和子优先级的核心区别是？",
+      "question": "在你的 STM32F407 Bootloader 串口升级协议里，UART 是面向字节流的通道（没有天然的“一包”边界）。为了在有干扰和粘包/断包的串行字节流中可靠切出每一帧完整固件包，标准帧格式设计通常必须包含哪些核心要素？",
       "options": [
         {
           "key": "A",
-          "text": "抢占可嵌套，子优先级排队"
+          "text": "只需直接发送纯固件二进制字节，靠每次 `HAL_UART_Receive` 固定读 64 字节即可永不错位"
         },
         {
           "key": "B",
-          "text": "两者作用完全相同"
+          "text": "帧头同步魔数（`0xAA 0x55`）+ 命令/序号 + 长度 `len` + 负载 + CRC 校验"
         },
         {
           "key": "C",
-          "text": "子优先级可打断抢占"
+          "text": "只在整份 375KB 固件开头放 1 字节帧头，中间不拆包一口气连发 37 秒无需任何分包序号"
         },
         {
           "key": "D",
-          "text": "都不能中断嵌套"
+          "text": "在每包数据末尾加一个 `0x00` 字节充当帧尾结束符，遇到 `0x00` 就认为一帧收完"
+        }
+      ],
+      "answer": "B",
+      "explanation": "这套“**帧头 + 序号/命令 + 长度 + 负载 + CRC**”就是你在 Bootloader 串口升级里搭建可靠帧协议的标准骨架！用长度字段 `len` 定界而不是靠特殊结束符（D 错，二进制固件里满大街都是 `0x00` 和 `0xAA 0x55`！），再配合帧序号 `seq` 解决重传去重（万一板端烧好了这一包回的 ACK 在半路丢了，上位机超时重发同一包 `seq`，板端一眼认出是重复 `seq` 直接重回 ACK 而不再重复写 Flash！），最后用 CRC 核验整帧完整性——哪怕负载里碰巧出现假帧头 `0xAA 0x55`，CRC 和状态机也能准确识别并重新滑窗同步！"
+    },
+    {
+      "id": "v2-bus-proto-2",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "自定义协议",
+        "超时重传",
+        "幂等性",
+        "Bootloader"
+      ],
+      "question": "在你的 Bootloader“逐包 ACK + 超时重传”升级流程中，发生了一次偶发干扰：STM32 板端其实**已经正确收到第 10 包并烧写进 Flash**，但板端发回给 Python 上位机的 `ACK(10)` 在半路上丢失了。上位机等待超时后重新发送了第 10 包数据。为了防止升级失败，板端最稳健的处理逻辑是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "板端静默丢弃重复包且不回 ACK，等上位机重试 3 次超时退出后由人工重新插拔串口"
+        },
+        {
+          "key": "B",
+          "text": "板端收到重复包后立刻判定通信彻底损坏，整片擦除所有已写好的前 9 包强制从第 1 包重来"
+        },
+        {
+          "key": "C",
+          "text": "记录最新包号 `last_seq`，收到重复包跳过写 Flash 直接重回 `ACK(10)` 推进"
+        },
+        {
+          "key": "D",
+          "text": "板端不管包号直接把第 10 包再往 Flash 同一地址原样覆写一遍，覆盖完再回 ACK"
+        }
+      ],
+      "answer": "C",
+      "explanation": "这道题把分布式/通信协议里的**幂等性（Idempotency）**和 **NOR Flash 物理特性**完美拧在了一起！如果走 D 项对已经编程过的 Flash 地址直接再写一遍，STM32 Flash 控制器（或带 ECC 的 H7/G4 Flash）往往会直接报编程错误 `PGERR`/`PGSERR`！而如果走 A 项干丢不回 ACK，上位机永远等不到 `ACK(10)` 必然超时中断！正确做法正是 C 项：**带序号判重——若 `seq == expected_seq`，烧写 Flash 并递增 `expected_seq` 回 ACK；若 `seq == expected_seq - 1`（上一包 ACK 丢了触发的重传），跳过烧写直接重回 `ACK(seq)`！** 既幂等安全又无缝扛过链路丢包！"
+    },
+    {
+      "id": "v2-bus-proto-3",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 3,
+      "tags": [
+        "协议解析",
+        "状态机",
+        "假帧头",
+        "粘包"
+      ],
+      "question": "串口帧解析状态机正在按字节扫描找 2 字节帧头 `0xAA 0x55`。当输入字节流中不小心出现序列 `0xAA, 0xAA, 0x55, ...`（第 1 个 `0xAA` 是噪声，第 2~3 字节才是真帧头 `0xAA 0x55`）时，如果状态机在 `WAIT_H2` 状态收到非 `0x55` 就无脑退回 `WAIT_H1`，会发生什么？正确转移逻辑是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "会把第 2 个 `0xAA` 吃掉回 `WAIT_H1` 致漏帧；`WAIT_H2` 收 `0xAA` 应保持不变"
+        },
+        {
+          "key": "B",
+          "text": "串口硬件会自动剔除连续两个相同的 `0xAA` 字节，状态机永远不可能收到 `0xAA 0xAA`"
+        },
+        {
+          "key": "C",
+          "text": "只要把帧头改成 1 字节 `0xAA` 就能彻底解决所有假帧头错位问题，不需要 2 字节帧头"
+        },
+        {
+          "key": "D",
+          "text": "无脑退回 `WAIT_H1` 也能正确匹配上第 2~3 字节的 `0xAA 0x55`，完全不会漏帧"
         }
       ],
       "answer": "A",
-      "explanation": "**抢占优先级**：高抢占的中断可以打断正在执行的低抢占中断，形成嵌套，决定谁能抢谁。\n\n**子优先级**：只在抢占优先级相同、多个中断同时挂起时决定先响应谁，不能互相打断。\n\n**比较顺序**：先比抢占，抢占相同再比子优先级，都相同则按中断号（硬件 IRQ 号小的先）。\n\n**类比**：抢占像不同级别可插队，子优先级像同级别排队的先后，同级不能互插。\n\n**STM32 对应**：实时性强的中断给更高抢占优先级；同外设的多个中断用子优先级排顺序。\n\n**易错点**：子优先级不能打断抢占；两者职责不同，不是不能嵌套。"
+      "explanation": "一个写过串口协议解析状态机的人一看就会会心一笑的经典边界 Bug！手走一遍 `0xAA, 0xAA, 0x55`：\n- 收到第 1 个 `0xAA`：`WAIT_H1 → WAIT_H2`；\n- 收到第 2 个 `0xAA`：不是 `0x55`！如果代码傻傻写成 `else state = WAIT_H1;`，就把第 2 个 `0xAA` 消费扔掉了；下一个字节 `0x55` 来的时候状态机在 `WAIT_H1` 等 `0xAA`，整帧直接报废！\n- 只需多加半行：`else if (byte == 0xAA) state = WAIT_H2; else state = WAIT_H1;`——第 2 个 `0xAA` 无缝顶上当新帧头第 1 字节，紧接 `0x55` 精准命中！这就是 KMP 字符串匹配回退思想在嵌入式协议状态机里最落地的实战体现。"
     },
     {
-      "id": "nh-055",
-      "category": "单片机",
+      "id": "v2-bus-cmp-1",
+      "category": "通信协议与总线",
       "type": "single",
-      "difficulty": 3,
+      "difficulty": 2,
       "tags": [
-        "SVC",
-        "系统服务",
-        "异常"
+        "通信选型",
+        "UART",
+        "I2C",
+        "SPI",
+        "CAN"
       ],
-      "question": "SVC 系统服务指令的主要用途是？",
+      "question": "对比嵌入式最常用的四种串行总线（UART、I2C、SPI、CAN），关于同步/异步、双工模式与典型速率特性的汇总，完全正确的是？",
       "options": [
         {
           "key": "A",
-          "text": "产生周期滴答"
+          "text": "I2C 和 SPI 都是无时钟线的异步总线，靠双方预先约定波特率进行采样"
         },
         {
           "key": "B",
-          "text": "主动发起系统服务调用"
+          "text": "UART 异步全双工；I2C 同步半双工；SPI 同步全双工（板内最快）；CAN 异步半双工差分（抗干扰最强）"
         },
         {
           "key": "C",
-          "text": "用来做任务切换"
+          "text": "I2C 速率远高于 SPI（常达 50MHz 以上），因此高分辨率 TFT 彩屏普遍首选 I2C 刷全屏"
         },
         {
           "key": "D",
-          "text": "复位整个系统"
+          "text": "UART 同步全双工；I2C 异步全双工；SPI 异步半双工；CAN 同步全双工"
         }
       ],
       "answer": "B",
-      "explanation": "**为什么需要**：用户态/应用代码不能直接访问特权硬件，通过 SVC 指令主动陷入 SVC 异常，带一个服务号请求操作系统提供受控接口（如系统调用）。\n\n**怎么做到**：执行 `SVC #n` 触发 SVC 异常，处理函数取出立即数 n 判断要哪个服务。\n\n**类比**：像按服务铃并说明需求，由前台（内核）代你操作受限资源。\n\n**STM32 对应**：裸机少用，RTOS/带特权分级的系统用它做系统调用；任务切换一般用 PendSV，周期节拍用 SysTick。\n\n**易错点**：SVC 是主动服务调用，不做任务切换（PendSV）、不产生周期滴答、不复位。"
+      "explanation": "把四兄弟的本质属性刻成一张速查表：\n- **UART**：无时钟线（异步）、TX/RX 独立（全双工）、点对点（经 RS485 可半双工组网）；\n- **I2C**：有 SCL 时钟（同步）、仅 1 根 SDA 数据线（半双工）、2 线可挂多从机、常规 100k/400kHz（最省引脚，适合 AHT20/BH1750/EEPROM 等低速传感器）；\n- **SPI**：有 SCK 时钟（同步）、MOSI/MISO 独立（全双工）、每多一个从机多 1 根 CS、速率轻松跑 10~50MHz+（适合你的 ST7789 屏幕、SPI Flash、高速 IMU）；\n- **CAN**：无独立时钟线（异步靠位填充重同步）、两线差分（半双工）、强抗干扰多主总线（常规 ≤1Mbps，汽车/工业首选）。"
     },
     {
-      "id": "nh-056",
-      "category": "单片机",
+      "id": "v2-bus-cmp-2",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "通信选型",
+        "传感器驱动",
+        "系统架构"
+      ],
+      "question": "现要设计一款便携工业监测仪：STM32 主控板上需接 ① 一颗 240×320 RGB565 彩屏（要求 30fps 流畅刷新）、② 3 颗低速温湿度/气压/光照传感器（引脚紧张）、③ 一条拉出机箱外 80 米远的工业车间数据回传线。最合理的总线选型组合依次是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "① SPI（配 DMA） · ② 共用一条 I2C 总线 · ③ RS485 或 CAN"
+        },
+        {
+          "key": "B",
+          "text": "① I2C（100kHz） · ② 各自独立 CAN 总线 · ③ 直接拉 80 米 3.3V TTL UART"
+        },
+        {
+          "key": "C",
+          "text": "① 1-Wire 单总线 · ② RS232 · ③ 直接拉 80 米 SPI 排线"
+        },
+        {
+          "key": "D",
+          "text": "① UART（9600bps） · ② SPI 菊花链 · ③ 直接拉 80 米 I2C 排线"
+        }
+      ],
+      "answer": "A",
+      "explanation": "按带宽、引脚数、传输距离与抗干扰四维秒选：① `240×320×16bit×30fps ≈ 36.8 Mbps` 带宽，只有高速 SPI（或 FSMC 并口）配 DMA 能扛得动，I2C 100kHz 刷一帧要十几秒；② 3 颗低速传感器对速率无压力且引脚宝贵，共用 2 根线的 I2C 总线靠 7 位从机地址寻址最省 IO；③ 拉出板外 80 米进车间强干扰环境，单端 I2C/SPI/TTL UART 走过 2 米就衰减面目全非，必须上差分抗干扰的 **RS485** 或 **CAN**！"
+    },
+    {
+      "id": "v2-bus-rstr-1",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "I2C",
+        "7位地址",
+        "读写位",
+        "HAL库"
+      ],
+      "question": "翻看某 I2C 传感器数据手册写着“7-bit I2C slave address = `0x38`（如 AHT20）”。在 STM32 HAL 库中调用 `HAL_I2C_Master_Transmit(&hi2c1, DevAddress, ...)` 时，参数 `DevAddress` 应该传入什么值？为什么？",
+      "options": [
+        {
+          "key": "A",
+          "text": "写操作传 `0x38`、读操作传 `0x39`，因为最低位本来就是 7 位地址的一部分"
+        },
+        {
+          "key": "B",
+          "text": "传 `0x38 << 1`（`0x70`），HAL 要求高 7 位对齐的 8 位地址，低位由硬件填 R/W"
+        },
+        {
+          "key": "C",
+          "text": "必须直接传入 `0x38`，若左移 1 位会把地址高位移出截断导致发错从机"
+        },
+        {
+          "key": "D",
+          "text": "传入 `0x38 | 0x80`（即 `0xB8`），用最高位 bit7 来区分读还是写操作"
+        }
+      ],
+      "answer": "B",
+      "explanation": "I2C 线上发的第一个字节由 **`[7 位从机地址 (bit7~1)] + [1 位 R/W 方向位 (bit0: 0写/1读)]`** 组成。`0x38` 左移 1 位得到写地址 `0x70`、加 1 得到读地址 `0x71`。不同芯片厂/软件库约定不同：**STM32 HAL 库要求传左移后的 8 位形式 `0x38 << 1`**（而 Linux I2C 设备树 `reg = <0x38>` 则要求填**未左移的 7 位地址**！）。以后同时做 STM32 和 Linux 传感器驱动时，一定先看 API 注释确认要 7 位还是 8 位，否则直接 NACK 怀疑人生！"
+    },
+    {
+      "id": "v2-bus-rstr-2",
+      "category": "通信协议与总线",
       "type": "single",
       "difficulty": 3,
       "tags": [
-        "PendSV",
-        "RTOS",
-        "任务切换"
+        "I2C",
+        "Repeated Start",
+        "读寄存器",
+        "多主总线"
       ],
-      "question": "RTOS 为什么把任务切换放在 PendSV 里做？",
+      "question": "用 I2C 读取大多数传感器（如 MPU6050、EEPROM）内部指定寄存器数据时，标准时序是：`START → 写从机地址 → 写寄存器号 → Repeated START（不发 STOP）→ 读从机地址 → 读数据 → NACK → STOP`。中间用 **Repeated START** 而不先发 STOP 再发新 START 的核心目的是？",
       "options": [
         {
           "key": "A",
-          "text": "优先级最高，最快"
+          "text": "Repeated START 可以把 I2C 总线速率瞬间提高 4 倍，从 100kHz 切到 400kHz 读数据"
         },
         {
           "key": "B",
-          "text": "能产生周期中断"
+          "text": "因为 I2C 协议禁止在一个函数里发两次 STOP 信号，发 STOP 会导致从机立即断电休眠"
         },
         {
           "key": "C",
-          "text": "可挂起，优先级最低"
+          "text": "保持对 I2C 总线的持续占有权不释放，防止多主总线上其他主机在“写完寄存器号”和“开始读”的间隙插队改写从机内部指针"
         },
         {
           "key": "D",
-          "text": "负责系统复位"
+          "text": "不发 STOP 可以省去发送第二次从机地址字节，直接就开始读取寄存器内容"
         }
       ],
       "answer": "C",
-      "explanation": "**为什么选最低优先级**：任务切换要保存/恢复整组寄存器，若在高优先级中断里执行会打断其他 ISR。PendSV 可设为最低优先级且能被挂起（pending），等所有更高优先级中断处理完才执行，切换不会打断关键 ISR。\n\n**怎么做到**：需要切换时挂起 PendSV，它在安全时机触发，在里面保存当前任务栈、切到下一个任务栈并恢复。\n\n**类比**：像把换班安排在所有急活都做完之后，而不是中途打断。\n\n**STM32 对应**：FreeRTOS 等就用 PendSV 做上下文切换，配合 SysTick 决定何时触发。\n\n**易错点**：它是最低优先级、可挂起，不是最高；周期中断是 SysTick，复位是复位逻辑。"
+      "explanation": "把多主场景想透就秒懂：读某寄存器分两步——先“写”告诉从机“我要把你的内部地址指针拨到 `0x75`”，再“读”把 `0x75` 的内容吐出来。如果第一步结束时发了 `STOP` 释放总线，另一台主机恰好插队进来把从机指针拨到了 `0x3B`，等你再发 `START` 去读时拿回来的就是彻底错乱的寄存器值！使用 **Repeated START（重复起始条件，即不发 STOP 直接在 SCL 高时再次拉低 SDA）**，等于给这两步操作加了总线级“原子事务锁”，牢牢握住控制权直到读完才发 `STOP`！（而且不少传感器的状态机本身就硬性要求必须用 Repeated START 才会返回数据；HAL 库里对应的专用 API 就是 `HAL_I2C_Mem_Read()`。）"
     },
     {
-      "id": "nh-057",
-      "category": "单片机",
+      "id": "v2-bus-qspi-1",
+      "category": "通信协议与总线",
       "type": "single",
-      "difficulty": 1,
+      "difficulty": 2,
       "tags": [
-        "SysTick",
-        "节拍",
-        "RTOS"
+        "QSPI",
+        "XIP",
+        "外部Flash",
+        "带宽"
       ],
-      "question": "SysTick 系统滴答定时器主要用来做什么？",
+      "question": "在需要存放大量 UI 图标/中文字库的进阶 STM32 项目中，常把传统 4 线 SPI Flash 升级为 **QSPI（Quad SPI）**。相比普通 SPI，QSPI 的两大标志性能力是？",
       "options": [
         {
           "key": "A",
-          "text": "输出 PWM 波形"
+          "text": "4 线 `IO0~IO3` 每拍并行收发 4 bit（带宽 ×4），且支持 XIP 内存映射直读 Flash"
         },
         {
           "key": "B",
-          "text": "做浮点运算"
+          "text": "QSPI 外部 Flash 允许 CPU 直接用普通指针赋值为单字节把 `0` 改写为 `1`，彻底无需擦除扇区"
         },
         {
           "key": "C",
-          "text": "提供固定周期节拍"
+          "text": "把 4 根数据线改成全双工差分对，可以直接拉出机箱外 1000 米通信而无需收发器"
         },
         {
           "key": "D",
-          "text": "做内存保护"
+          "text": "QSPI 不需要片选信号 `CS` 也不需要时钟线 `CLK`，仅靠 4 根数据线异步传输"
         }
       ],
-      "answer": "C",
-      "explanation": "**为什么需要**：操作系统调度、延时、超时都需要一个稳定的周期时间基准，SysTick 是内核自带的 24 位递减定时器，所有 Cortex-M 都有，便于 OS 统一移植。\n\n**怎么做到**：配重装载值得到固定周期（如 1ms），每次到 0 触发 SysTick 中断，OS 在里面累加 tick、判断延时和触发调度。\n\n**类比**：像统一的节拍器，每隔固定时间“嗒”一下，大家按这个拍子走。\n\n**STM32 对应**：HAL_GetTick、FreeRTOS 时基都依赖 SysTick；裸机也常用它做非阻塞延时。\n\n**易错点**：它给节拍，不输出 PWM、不做内存保护（MPU）、不做浮点（FPU）。"
+      "answer": "A",
+      "explanation": "你在天气时钟里驱动 ST7789 屏幕如果要放几十张彩图或全套矢量中文字库，512KB 片内 Flash 很快捉襟见肘。换上 STM32 带 **QSPI** 外设的型号（如 F7/H7/L4）挂一颗几块钱的 16MB QSPI NOR Flash：① 四线并行收发带宽直接 ×4（配合双倍速率 DTR 甚至 ×8）；② 开启 **Memory-Mapped 内存映射模式**后，这 16MB 外部 Flash 直接映射到 `0x90000000` 地址空间，你在 C 代码里直接 `const uint16_t *img = (const uint16_t *)0x90000000;` 像读片内 `.rodata` 数组甚至直接执行代码（XIP）一样访问它，彻底不用手写繁琐的 SPI 读命令函数！"
     },
     {
-      "id": "nh-058",
-      "category": "单片机",
+      "id": "v2-bus-qspi-2",
+      "category": "通信协议与总线",
       "type": "single",
       "difficulty": 3,
       "tags": [
-        "VTOR",
-        "向量表",
-        "重定位"
+        "SPI",
+        "高速时序",
+        "建立保持时间",
+        "PCB走线"
       ],
-      "question": "VTOR 向量表偏移寄存器的作用是？",
+      "question": "把 STM32 的 SPI 时钟推到极高频（如 `42 MHz`）读取高速外设数据时，逻辑分析仪上看着协议命令完全正确，但主机读回来的 MISO 数据字节却整体**错位了 1 个比特**或偶发误码；一降频到 `10 MHz` 立刻全对。最典型的物理时序根因是？",
       "options": [
         {
           "key": "A",
-          "text": "移动栈指针"
+          "text": "高频下 `42 MHz` 超过了 C 语言 `uint8_t` 变量的最大刷新速度，须改成 `uint32_t`"
         },
         {
           "key": "B",
-          "text": "改变中断优先级"
+          "text": "42MHz 半周期仅 11.9ns，经走线与从机延迟 `t_v` 后 MISO 不满足采样建立时间"
         },
         {
           "key": "C",
-          "text": "配置时钟"
+          "text": "STM32 的 GPIO 输出速度配成 `High` 会自动降低 SPI 采样频率导致错位"
         },
         {
           "key": "D",
-          "text": "重定位向量表地址"
+          "text": "SPI 协议规定超过 10MHz 时必须自动把 8 位字节倒序成 LSB First 传输"
+        }
+      ],
+      "answer": "B",
+      "explanation": "把通信协议和数字电路的 **Setup/Hold 时序约束** 完美贯通！算一笔硬账：`42 MHz` 时钟一个完整周期才 `23.8 ns`，半个周期（从主机发出边沿到下一采样沿）只有 **`11.9 ns`**！信号跑出去经过主机引脚输出延迟 + PCB 走线往返延迟 + 从机芯片自身的 `t_v`（时钟到 MISO 有效输出延迟，很多 SPI Flash/传感器的 `t_v` 就有 `7~10 ns`！）+ 主机输入建立时间 `t_su`，总和轻易超过 `11.9 ns`——主机在采样沿一拍下去，MISO 还没翻完呢，采到的还是上一个比特！工程排查三板斧：① 查器件手册 `t_v` 上限并留足时序裕量降频；② 检查 GPIO `OSPEEDR` 是否配了高速档、缩短等长走线并串接 22~33Ω 阻尼电阻；③ 若支持（如 QSPI）开启半周期延迟采样（Sample Shifting）。"
+    },
+    {
+      "id": "v2-bus-term-1",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "终端电阻",
+        "阻抗匹配",
+        "CAN",
+        "RS485",
+        "信号完整性"
+      ],
+      "question": "在一条挂了 10 个节点、总长 100 米的手拉手（菊花链）CAN 或 RS485 总线上，标准的 **`120 Ω` 终端匹配电阻**应该焊接在什么位置？如果 10 个节点每块板子都焊上了 `120 Ω` 电阻，会出现什么故障？",
+      "options": [
+        {
+          "key": "A",
+          "text": "终端电阻应串联在 `CAN_H` 线上用来限流，而不是并联跨接在 `CAN_H` 与 `CAN_L` 之间"
+        },
+        {
+          "key": "B",
+          "text": "只需在总线正中间第 5 个节点焊一颗 `120 Ω` 电阻，两端保持开路悬空即可彻底消除反射"
+        },
+        {
+          "key": "C",
+          "text": "仅接物理**最远两端**（等效 `60 Ω`）；10 节点全焊并联变 `12 Ω` 过载拉塌摆幅"
+        },
+        {
+          "key": "D",
+          "text": "每个节点都必须焊上 `120 Ω` 电阻才能保证每个节点都不产生信号反射，并联阻值越小信号越强"
+        }
+      ],
+      "answer": "C",
+      "explanation": "现场调 RS485/CAN 联调时最经典的硬件踩雷！标准双绞线的特征阻抗约为 **`120 Ω`**，高速信号传到总线尽头遇到阻抗突变（开路 ∞）就会像水波撞墙一样反射回来把正常波形冲花，所以在**总线物理最远的两端各并一颗 `120 Ω` 电阻**吸收反射波能量（万用表断电测总线两线间电阻正常应在 **`60 Ω` 左右**！）。但很多模块出厂默认自带 120Ω 电阻，新手把 10 个模块往总线上一挂，10 颗 `120 Ω` 并联瞬间变成 **`12 Ω`**！驱动器拼命吐电流也拉不出 2V 差分压差，发两下芯片烫手还全乱码——所以下次现场调不通 CAN/485，第一件事就是断电拿万用表量两线阻值是不是 ~60Ω！"
+    },
+    {
+      "id": "v2-bus-term-2",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "拓扑结构",
+        "手拉手",
+        "星形布线",
+        "CAN",
+        "RS485"
+      ],
+      "question": "在工业现场布设高速 CAN（500kbps）或 RS485 总线时，规范严禁拉很长的“星形（Star）”分支或过长支线（Stub），而要求尽量采用“手拉手”直线型菊花链布线。最核心的物理原因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "RS485 协议规定节点只能按物理顺序逐跳软件转发报文，星形结构无法转发"
+        },
+        {
+          "key": "B",
+          "text": "手拉手布线可以省掉所有节点的 3.3V 电源线，让信号线直接给大功率电机供电"
+        },
+        {
+          "key": "C",
+          "text": "过长分支线会在分叉点造成特征阻抗突变与多路回波反射叠加，严重畸变眼图导致高速误码"
+        },
+        {
+          "key": "D",
+          "text": "星形布线会违反 CAN 帧格式里的 11 位 ID 编码规则，使硬件过滤器拒绝接收数据"
+        }
+      ],
+      "answer": "C",
+      "explanation": "任何未做端接的长分支线（Stub）在高频边沿下都是一条开路传输线，信号冲进支线末端撞墙反射回来，和主干线上的主信号叠在一起形成剧烈振铃和回沟，直接破坏比特采样点（CAN 1Mbps 下规范要求支线长度最好 `< 0.3 米`）。如果现场建筑布局实在绕不开星形拓扑，必须使用专用的 **RS485/CAN 中继器（集线器 Hub）** 在分叉口做信号隔离与再生！"
+    },
+    {
+      "id": "v2-bus-mbus-1",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "Modbus RTU",
+        "帧间隔",
+        "UART",
+        "工业协议"
+      ],
+      "question": "工业传感器（温湿度变送器、电表、PLC）最常用的 **Modbus RTU** 协议跑在 RS485/UART 上，但它的报文结构里**既没有固定帧头魔数，也没有固定帧尾结束符**。接收端在标准协议中依靠什么机制判定一帧 Modbus RTU 报文已经结束？",
+      "options": [
+        {
+          "key": "A",
+          "text": "依靠 RS485 的 `DE` 引脚电平直接连进从机的外部中断 EXTI 来判断帧尾"
+        },
+        {
+          "key": "B",
+          "text": "所有 Modbus RTU 报文长度强制固定为 8 字节，数满 8 字节即自动判帧结束"
+        },
+        {
+          "key": "C",
+          "text": "依靠每帧末尾固定的 `\\r\\n` 回车换行符作为唯一结束标记"
+        },
+        {
+          "key": "D",
+          "text": "依靠总线上持续超 **3.5 字符时间（T3.5）** 的静默空闲间隔来切分帧边界"
         }
       ],
       "answer": "D",
-      "explanation": "**为什么需要**：默认向量表在 Flash 起始地址 0，但做 BootLoader + App、或把向量表搬到 SRAM 时，应用的向量表不在 0，需要告诉硬件去哪取向量。\n\n**怎么做到**：给 SCB->VTOR 写新向量表基址（要求对齐），之后中断/复位就按新地址取处理函数。\n\n**类比**：像告诉总机“分机表搬到新地址了”，来电按新表转接。\n\n**STM32 对应**：OTA/BootLoader 跳转 App 前要设 VTOR 指向 App 向量表，并保证首项 MSP 正确。\n\n**易错点**：VTOR 只管向量表位置，不改优先级、不移动栈、不配时钟。"
+      "explanation": "Modbus RTU 是工业嵌入式开发绕不开的协议！它用**时间静默（Silent Interval）**定界：帧与帧之间必须至少静默 **3.5 个字符时间（T3.5）**（例如 9600bps 下 1 字符 11 bit 约 1.15ms，T3.5 ≈ 4ms；波特率 >19200bps 时协议直接固定取 `1.75 ms`）。在 STM32 上实现 Modbus RTU 接收特别优雅：要么用 **定时器超时**（每收一字节重置定时器为 T3.5，定时器溢出即一帧收完），要么结合 **UART 空闲中断 IDLE**（静默 1 字符即触发，配合 Modbus 功能码/长度+CRC16 二次校验确认整帧完整）。\n\nC 是 Modbus **ASCII** 模式而不是 RTU 模式；B 错在读回多寄存器响应和写多寄存器帧都是变长的。"
     },
     {
-      "id": "nh-059",
-      "category": "单片机",
+      "id": "v2-bus-mbus-2",
+      "category": "通信协议与总线",
       "type": "single",
       "difficulty": 3,
       "tags": [
-        "位带",
-        "bit-band",
-        "原子操作"
+        "Modbus RTU",
+        "CRC16",
+        "字节序",
+        "大小端"
       ],
-      "question": "位带（bit-band）机制的好处是？",
+      "question": "你在解析一帧标准 Modbus RTU 报文时，协议里的 16 位寄存器地址和寄存器数据全部采用 **大端序（高字节在前）**，但报文末尾紧跟的 2 字节 **CRC16 校验码** 却有一个极其反直觉、让无数人初次对接就校验失败的字节序规定，它是？",
       "options": [
         {
           "key": "A",
-          "text": "减少 Flash"
+          "text": "Modbus RTU 的 CRC16 必须按 ASCII 十六进制字符拆成 4 个字节发送"
         },
         {
           "key": "B",
-          "text": "原子读写单个位"
+          "text": "仅末尾 2 字节 CRC16 规定为**低字节在前（小端）**，与前面大端数据域相反"
         },
         {
           "key": "C",
-          "text": "扩大内存容量"
+          "text": "Modbus RTU 的 CRC16 是按位取反后发出的，接收端必须先按位取反再和计算值对比"
         },
         {
           "key": "D",
-          "text": "提高主频"
+          "text": "Modbus RTU 的 CRC16 仅校验数据域，不包含开头的从机地址和功能码"
         }
       ],
       "answer": "B",
-      "explanation": "**为什么需要**：普通“读—改—写”某寄存器一位要三条指令，中途若被中断打断可能丢更新（如共享标志位）。位带把一个位映射成一个独立别名地址，对该地址一次读写就等价于操作那一位，且不可被打断。\n\n**怎么做到**：位带区每个位对应位带别名区一个字，写别名地址的 0/1 硬件自动完成原子置位/清零，常用于 SRAM 和外设区。\n\n**类比**：像给每个开关配一个独立按钮，按一下就切，不用先读整排再改一个。\n\n**STM32 对应**：中断和主循环共享的标志位、GPIO 置位用位带最安全；现在也可用 BFX 指令或 HAL 原子操作。\n\n**易错点**：它保证原子位操作，不扩内存、不提主频、不省 Flash。"
+      "explanation": "实战对接 Modbus 传感器（如 RS485 温湿度/光照变送器）十个人里有九个第一次都会栽在这两个字节上！Modbus RTU 前面所有 16 位字段（起始地址、寄存器数量、寄存器值）清一色都是**大端（高字节在前）**，唯独最后两字节 **`CRC_Lo, CRC_Hi` 协议硬性规定低字节在前、高字节在后**！如果你直接把算出来的 `uint16_t crc` 按大端塞进最后两字节，从机 CRC 校验直接报错干脆不回你！记住这个“前大后小”的奇葩规定，联调直接省半天时间。"
     },
     {
-      "id": "nh-060",
-      "category": "单片机",
+      "id": "v2-bus-usb-1",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "USB",
+        "物理层",
+        "枚举",
+        "上拉电阻"
+      ],
+      "question": "把 STM32F407 的 USB 设备（Device）插到电脑 USB 口瞬间，电脑主机（Host）在还没有发任何一条协议数据包之前，是怎么第一时间感知到“有设备插入”并且分辨出它是 **全速（Full Speed 12Mbps）** 还是 **低速（Low Speed 1.5Mbps）** 的？",
+      "options": [
+        {
+          "key": "A",
+          "text": "靠 USB 接口里的第 5 根独立检测引脚 `ID` 电压模拟量大小直接区分全速还是低速"
+        },
+        {
+          "key": "B",
+          "text": "电脑主机持续不断以 1kHz 频率扫描全部 127 个 USB 地址，等有设备回复 ACK 才发现插入"
+        },
+        {
+          "key": "C",
+          "text": "设备用 `1.5 kΩ` 上拉 `D+` 示全速（上拉 `D-` 示低速），主机 `15 kΩ` 下拉检测跳变"
+        },
+        {
+          "key": "D",
+          "text": "设备端插入后立刻主动向主机狂发 `0xAA 0x55` 广播帧，主机根据波特率自动测速"
+        }
+      ],
+      "answer": "C",
+      "explanation": "USB 是严格的**主机轮询制（Master-Slave，设备绝不能主动发包！D 错）**。插拔检测全靠电阻分压的硬功夫：主机口 `D+` 和 `D-` 各自接了一颗 `15 kΩ` 下拉到地，空插槽时两线都是 `0V`；设备一插进来，STM32 内部（F407 已集成，老 F103 要外焊！）把一颗 `1.5 kΩ` 上拉电阻挂到 **`D+`**（全速 12Mbps）或 **`D-`**（低速 1.5Mbps），瞬间把对应线拉高到 ~3V！主机硬件立刻发现设备插入 → 发出 Reset 复位信号 → 向默认地址 `0` 的端点 `EP0` 发起**枚举（Enumeration）**读取设备描述符、分配唯一地址（1~127）并加载对应驱动（如虚拟串口 CDC 或 HID）。"
+    },
+    {
+      "id": "v2-bus-usb-2",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "USB",
+        "传输类型",
+        "CDC",
+        "HID"
+      ],
+      "question": "USB 协议定义了 4 种核心传输类型：**控制传输（Control）、中断传输（Interrupt）、批量传输（Bulk）、等时/同步传输（Isochronous）**。关于各自核心特性与典型设备对应，正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "中断传输允许 USB 鼠标随时主动向电脑发起硬件中断打断主机，完全无需等待主机轮询"
+        },
+        {
+          "key": "B",
+          "text": "等时传输对数据完整性要求最高，每丢一个字节都会触发无限次自动 CRC 重传直到完全正确"
+        },
+        {
+          "key": "C",
+          "text": "批量传输占据最高总线优先级，即使在多设备总线拥堵时也能严格保证每 1ms 准时到达"
+        },
+        {
+          "key": "D",
+          "text": "控制管枚举、中断靠轮询保低延迟、批量保正确（U盘/CDC）、等时保带宽不重传（音视频）"
+        }
+      ],
+      "answer": "D",
+      "explanation": "四类传输对比特别清晰，尤其注意 **A 和 C 两个反直觉名字陷阱**：\n- **Interrupt（中断传输）** 名字带“中断”，但在 USB 物理层里设备**依然不能主动打断主机**！它其实是主机承诺按固定轮询间隔（比如每 1~10ms）主动去问一次鼠标“有没有新位移”，从而保证有界低延迟；\n- **Isochronous（等时传输）** 用于 USB 麦克风/摄像头：音视频迟到半秒比丢一帧更灾难，所以它预留固定带宽、**出错绝不重传**（宁可稍微杂音一下也不卡顿堆积）！\n- **Bulk（批量传输）** 则刚好相反：用总线空闲剩余带宽传（不保证固定延迟），但有完整 CRC + ACK 自动重传，保证 U 盘和 STM32 USB 虚拟串口（CDC）数据一个比特都不错！"
+    },
+    {
+      "id": "v2-bus-flow-1",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "UART",
+        "流控",
+        "RTS/CTS",
+        "XON/XOFF"
+      ],
+      "question": "当 STM32 通过高速 UART 与 ESP32/蓝牙模组通信，双方处理速度不匹配容易冲爆接收缓冲时，可以启用串口流控（Flow Control）。关于硬件流控（RTS/CTS）与软件流控（XON/XOFF）的选型边界，正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "硬件流控 RTS/CTS 只能在 9600bps 以下低速串口使用，超过 115200bps 会自动失效"
+        },
+        {
+          "key": "B",
+          "text": "软件流控 XON/XOFF 响应速度远快于硬件 RTS/CTS，是传输 Bootloader 二进制 `.bin` 固件的首选方案"
+        },
+        {
+          "key": "C",
+          "text": "开启硬件流控 RTS/CTS 时，双方只需把本端的 `RTS` 直接连到对端的 `RTS`、`CTS` 连到对端的 `CTS`"
+        },
+        {
+          "key": "D",
+          "text": "RTS/CTS 专用硬件线透明支持二进制；XON/XOFF 占 `0x11/0x13` 字节，禁用未转义固件"
+        }
+      ],
+      "answer": "D",
+      "explanation": "把二进制流与流控的关系想明白：软件流控是往普通 TX/RX 数据里直接塞 `0x13`（XOFF，停发）和 `0x11`（XON，续发）两个控制字符——传输纯英文文本 AT 指令还勉强能用，一旦用来传你的 375KB Bootloader 二进制 `.bin` 固件，固件指令里随便出现一个字节 **`0x13`**，对端串口驱动当场以为你喊了“停发”，传输直接莫名永久卡死！所以高速二进制流要流控必须上 **硬件 RTS/CTS**（且像 TX↔RX 一样交叉连接：本端 `RTS` 输出接对端 `CTS` 输入，故 C 错！）。"
+    },
+    {
+      "id": "v2-bus-flow-2",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "UART",
+        "RTS/CTS",
+        "接线",
+        "排错"
+      ],
+      "question": "在启用了硬件流控（RTS/CTS，低电平有效）的 STM32 与 Wi-Fi 模组串口联调时，模组端一切正常但 STM32 调用 `HAL_UART_Transmit()` 后 TX 引脚死活发不出任何一个字节、一直超时。用万用表量了一下 STM32 的 **`CTS`** 引脚电平为 `3.3V`（高电平）。最可能的原因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "对端忙拉高 RTS 或 `CTS` 悬空未拉低，硬件流控判对方未就绪（Clear To Send=假）挂起发送"
+        },
+        {
+          "key": "B",
+          "text": "`CTS` 为高电平明确表示允许发送，发不出字节一定是因为 STM32 内部 UART 硬件已损坏"
+        },
+        {
+          "key": "C",
+          "text": "启用硬件流控后必须把 `CTS` 接到 5V 电源高电平上，才能触发 STM32 开始输出串口数据"
+        },
+        {
+          "key": "D",
+          "text": "UART 的 `CTS` 引脚只控制接收方向缓存，绝对不会阻挡 STM32 自身往 TX 引脚发送字节"
+        }
+      ],
+      "answer": "A",
+      "explanation": "记住英文全称和有效电平绝不搞反：**RTS（Request To Send，本端输出：拉低表示“我准备好接收了，你可以发给我”）**、**CTS（Clear To Send，本端输入：读到低电平表示“对方准备好了，我被允许发出去”）**！新手在 CubeMX 里不小心把硬件流控选成了 `RTS/CTS`，但板子上压根没接那两根线，`CTS` 引脚悬空被内部/外部拉成高电平，STM32 硬件就死等 `CTS` 变低，结果一个字节都吐不出来！不接流控线时软件里必须设为 `UART_HWCONTROL_NONE`。"
+    },
+    {
+      "id": "v2-bus-mux-1",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "I2C",
+        "地址冲突",
+        "传感器挂载",
+        "TCA9548A"
+      ],
+      "question": "某环境监测项目需要在同一块 STM32 主板上同时采集 **4 颗完全同型号的 AHT20 温湿度传感器**（注意 AHT20 的 7 位 I2C 地址被芯片硬件固定写死为 `0x38`，且没有外部 `ADDR` 地址选择引脚），而主控片内只有 1 组硬件 I2C 可用。最标准、可靠的硬件扩展方案是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "加 I2C 多路开关芯片（如 `TCA9548A` 1 分 8），每次先选通通道再读写对应 AHT20"
+        },
+        {
+          "key": "B",
+          "text": "把 4 颗传感器的上拉电阻分别焊成 1k、2k、4.7k、10k，主机就能按电压高低自动分辨是哪一颗"
+        },
+        {
+          "key": "C",
+          "text": "把 4 颗 AHT20 的 SCL/SDA 直接全部并联在同一条 I2C 总线上，靠软件分时轮询就能各自独立读出"
+        },
+        {
+          "key": "D",
+          "text": "通过 I2C 发送一条标准通用指令，永久把其中 3 颗 AHT20 的出厂固定地址改成 `0x39/0x3A/0x3B`"
+        }
+      ],
+      "answer": "A",
+      "explanation": "这是传感器应用工程师在多点测温/多路光感项目里的经典实战题！4 颗同地址 `0x38` 的芯片直接并一条总线，主机一喊 `0x70`，4 颗同时回 ACK 并同时往 SDA 吐各自不同的温湿度比特，0 和 1 撞在一起瞬间数据全乱（C 错）。常规三套工程解法按成本排序：① 如果芯片有 `ADDR` 引脚（如 BH1750 拉高/拉低支持 `0x5C` 和 `0x23` 两个地址，SHT30 支持两地址），直接用硬件高低电平甚至用 GPIO 动态片选切换地址；② 像 AHT20 这种彻底无 `ADDR` 脚的，用多组软/硬件 I2C（如共用 1 根 SCL + 4 根独立 SDA）；③ 最优雅省 MCU 引脚的工业标准方案就是加一颗几块钱的 **`TCA9548A` I2C 开关芯片**，1 条 I2C 瞬间安全分出 8 条独立隔离通道！"
+    },
+    {
+      "id": "v2-bus-mux-2",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "I2C",
+        "BH1750",
+        "ADDR引脚",
+        "传感器驱动"
+      ],
+      "question": "在你的环境监测系统里，光照传感器 **BH1750** 提供了 `ADDR` 地址选择引脚（接低电平 7 位地址为 `0x23`，接高电平为 `0x5C`）。硬件画板时不小心把 `ADDR` 引脚**悬空未接**，结果批量测试发现有的板子能读出光照、有的板子死活 NACK。根本原因是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "悬空 `ADDR` 引脚会导致 BH1750 内部 ADC 基准电压翻倍，但 I2C 地址始终固定为 `0x23`"
+        },
+        {
+          "key": "B",
+          "text": "BH1750 的 `ADDR` 悬空会自动把芯片切换成 SPI 模式，必须重烧软件驱动"
+        },
+        {
+          "key": "C",
+          "text": "`ADDR` 是 BH1750 的主供电引脚，悬空时芯片靠 I2C 上拉电阻寄生供电所以时好时坏"
+        },
+        {
+          "key": "D",
+          "text": "`ADDR` 悬空受干扰随机飘高低，部分板子实际地址变成 `0x5C` 而软件只访问 `0x23`"
+        }
+      ],
+      "answer": "D",
+      "explanation": "原理图检查的另一条铁律：**任何数字芯片的地址配置脚（`ADDR`/`A0~A2`）、模式选择脚（`BOOT0`/`PS`）、复位脚都绝不允许悬空！** 悬空输入脚的电平完全看老天爷心情（手指靠近摸一下都能翻转），板 A 碰巧偏低识别成 `0x23` 正常，板 B 碰巧偏高识别成 `0x5C` 就一直 NACK！用代码扫一遍 I2C 总线地址 `0x08 ~ 0x77`（经典的 `i2c_scan()` 工具函数），一眼就能抓出地址跑偏到了 `0x5C`！"
+    },
+    {
+      "id": "v2-bus-owir-1",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "1-Wire",
+        "DS18B20",
+        "微秒时序",
+        "FreeRTOS",
+        "临界区"
+      ],
+      "question": "在 STM32 + FreeRTOS 工程中接入一颗 **1-Wire 单总线**温度传感器（如 DS18B20），单步裸机测试完美正常，但放进多任务 FreeRTOS 里运行后经常读出 `-0.0625℃` 或 CRC 校验失败。最根本的原因与修法是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "1-Wire 靠微秒脉宽区分 `0/1`，读写时隙被打断即错位，须对单 bit 读写加短临界区"
+        },
+        {
+          "key": "B",
+          "text": "是因为 1-Wire 没有上拉电阻，只要在 FreeRTOS 里把引脚改配成推挽输出就能消除误码"
+        },
+        {
+          "key": "C",
+          "text": "FreeRTOS 禁止在同一块芯片上同时使用 1-Wire 协议和 SPI 外设"
+        },
+        {
+          "key": "D",
+          "text": "DS18B20 只能在 8MHz 以下主频运行，STM32F407 跑在 168MHz 必须降频后才能读取"
+        }
+      ],
+      "answer": "A",
+      "explanation": "1-Wire（单总线）省线到极致——连时钟线都省了，全靠极其苛刻的**微秒级脉宽时序**（例如主机拉低 2μs 释放并在 15μs 内采样决定读到 0 还是 1）！裸机没开复杂中断时软件微秒延时很准；一进 FreeRTOS，正在这 15μs 黄金窗口中间突然切进一个串口/DMA 中断甚至任务切换耽误了 30μs，等回来再采早错过了从机输出窗口，读出来全成 `0xFF`（补码 `-1` 即 `-0.0625℃`）！修法：**把每个单比特读写时隙（耗时仅 ~60μs）包进短临界区关中断**，而在 DS18B20 耗时 750ms 的温度转换等待期间切回 `vTaskDelay(750)` 释放 CPU，绝不在临界区里死等 750ms！（高阶玩家甚至可以用硬件 UART 半双工 115200/9600bps + DMA 模拟 1-Wire，彻底解放 CPU 零关中断！）"
+    },
+    {
+      "id": "v2-bus-lin-1",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "LIN",
+        "车载总线",
+        "单主多从",
+        "低成本"
+      ],
+      "question": "在汽车电子（如车窗、雨刷、座椅、氛围灯）中，常把 **LIN 总线** 作为 CAN 总线的低成本下级子网。关于 LIN 总线的核心特征，下列说法准确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "基于 UART 单线单主多从（≤20kbps），靠 Break+`0x55` 免晶振校波特率"
+        },
+        {
+          "key": "B",
+          "text": "LIN 总线要求每个车窗电机从节点都必须焊接高精度外部温补晶振，成本高于 CAN 节点"
+        },
+        {
+          "key": "C",
+          "text": "LIN 是高速 10Mbps 双线差分多主仲裁总线，用来替代 CAN 传输发动机与刹车控制信号"
+        },
+        {
+          "key": "D",
+          "text": "LIN 总线所有从节点可以随时主动向主机抢占发送紧急报文，无需等待主机下发帧头调度"
+        }
+      ],
+      "answer": "A",
+      "explanation": "一句话抓住 LIN（Local Interconnect Network）的存在价值：**极致降本**！车里几十个车窗按键、后视镜、座椅马达没必要每个都配昂贵的 CAN 控制器 + CAN 收发器 + 外部石英晶振。LIN 只用**1 根信号线 + 普通廉价 MCU 自带的 UART**，采用确定性的**单主多从轮询调度**（从机绝不主动抢话，消除冲突），并且主机每帧开头先发 ≥13 位的低电平 `Break` 间隔场 + `0x55`（交替的 `01010101`）同步字节，从机用廉价内部 RC 振荡器一测这几个边沿间距就能实时校准自己的 UART 波特率，连外部晶振都省了！"
+    },
+    {
+      "id": "v2-bus-eth-1",
+      "category": "通信协议与总线",
+      "type": "single",
+      "difficulty": 2,
+      "tags": [
+        "以太网",
+        "RMII",
+        "MII",
+        "MAC",
+        "PHY"
+      ],
+      "question": "STM32F407VET6 片内集成了以太网 **MAC** 控制器，但要插上网线连路由器，板子上还必须外挂一颗 **PHY** 芯片（如 LAN8720A）和网络变压器。关于 MAC 与 PHY 的分工以及 **RMII** 相比 **MII** 接口的核心优势，正确的是？",
+      "options": [
+        {
+          "key": "A",
+          "text": "只要选用 RMII 精简接口，就可以直接把 STM32 引脚连到 RJ45 网口，不再需要外挂 PHY 芯片"
+        },
+        {
+          "key": "B",
+          "text": "PHY 负责在外部运行完整 TCP/IP 协议栈与 HTTP 解析，MAC 只负责给网线提供 5V 供电"
+        },
+        {
+          "key": "C",
+          "text": "MAC 管 L2 帧封装过滤、PHY 管 L1 模拟驱动；RMII 线数较 MII 减半至约 7 根（50MHz 时钟）"
+        },
+        {
+          "key": "D",
+          "text": "RMII 接口虽然比 MII 节省了一半引脚，但最高速率被限制在 10Mbps 无法跑百兆以太网"
+        }
+      ],
+      "answer": "C",
+      "explanation": "把以太网硬件分层和 OSI 模型严丝合缝对上号：**MAC（Media Access Control）在 MCU 内部干数据链路层（L2）的活**（组帧、CSMA/CD、MAC 地址过滤、硬件 CRC、DMA 搬进 SRAM 给 LwIP 协议栈）；**PHY（Physical Layer）是外部独立芯片干物理层（L1）的模拟活**（曼彻斯特/4B5B 编解码、高速模拟驱动双绞线，这也是为何高密度数字 CMOS 工艺的 MCU 通常不把高压模拟 PHY 集成进来）。因为标准 MII（4 位数据线发+4 位收）太吃 MCU 引脚（~16 根），STM32F407 项目 99% 都用精简版 **RMII（Reduced MII，2 位发+2 位收 + 50MHz 共用时钟，仅需 ~7 根核心信号线）**，照样满速跑 100Mbps 百兆！"
+    },
+    {
+      "id": "v2-bus-lvl-1",
+      "category": "通信协议与总线",
       "type": "single",
       "difficulty": 3,
       "tags": [
-        "硬件压栈",
-        "中断延迟",
-        "Cortex-M"
+        "电平转换",
+        "I2C",
+        "MOS管",
+        "单板硬件"
       ],
-      "question": "Cortex-M3/M4 进中断时硬件自动压栈，好处是？",
+      "question": "需要将 3.3V 供电的 STM32 与一颗 5V 供电的 I2C 传感器安全互联（实现 **双向** 3.3V ↔ 5V 电平转换）。经典低成本方案是用一颗 N-MOS 管（如 BSS138）加两侧各一颗上拉电阻：栅极 G 接 3.3V、源极 S 接 3.3V 侧 SDA、漏极 D 接 5V 侧 SDA。当 **5V 侧从机把 SDA 拉低到 0V** 时，3.3V 侧是如何被顺利拉低的？",
       "options": [
         {
           "key": "A",
-          "text": "跳过中断服务"
+          "text": "该单 MOS 管电路只能实现 3.3V → 5V 单向传输，无法将 5V 侧的低电平传回 3.3V 侧"
         },
         {
           "key": "B",
-          "text": "减少延迟，无需手动保存"
+          "text": "栅极 G 必须接到 5V 而不是 3.3V，否则 3.3V 侧输出高电平时会把 5V 电源拉低到 3.3V"
         },
         {
           "key": "C",
-          "text": "提高中断优先级"
+          "text": "先经体二极管把 S 拉到 ~0.7V，使 `V_GS=2.6V>V_th` 触发 MOS 导通，再把 3.3V 侧拉近 0V"
         },
         {
           "key": "D",
-          "text": "增加栈的容量"
+          "text": "因为 5V 侧拉低到 0V 时 `V_GS` 为负值，MOS 管彻底截止，3.3V 侧只能靠电阻分压勉强降到 1.65V"
         }
       ],
-      "answer": "B",
-      "explanation": "**为什么快**：响应中断时硬件自动把 R0-R3、R12、LR、PC、xPSR 这 8 个寄存器压进当前栈，ISR 不用软件 push 这些，进入即可用 C 写，缩短并确定了中断延迟；退出时硬件自动出栈。\n\n**怎么做到**：压栈和取向量并行进行（取指与压栈重叠），进一步降低延迟；ISR 额外用到的寄存器才由编译器在函数里保存。\n\n**类比**：像进门前有人自动帮你把固定装备收好，你直接开始干活，省掉一套手动流程。\n\n**STM32 对应**：这是 Cortex-M 适合用 C 写 ISR、实时性好的重要原因，栈空间要预留够这 8 字（32 字节）。\n\n**易错点**：自动压栈不增加栈容量（反而占用栈），不改优先级、不跳过服务，目的是降低延迟、简化 ISR。"
+      "answer": "C",
+      "explanation": "飞利浦（NXP）官方应用笔记 AN10441 里的传世经典电路，硬件和驱动面试常拿来考原理！分三种状态看 10 秒就通透：\n1. **两边都释放高电平**：S 极被上拉到 3.3V，`V_GS = 3.3 - 3.3 = 0V`，MOS 管截止，B 极安安静静被上拉到 5V，互不倒灌；\n2. **3.3V 侧拉低（S=0V）**：`V_GS = 3.3 - 0 = 3.3V > V_th`，MOS 管瞬间导通，把 5V 侧 B 极一起拽到 0V；\n3. **5V 侧拉低（B=0V）**：最初 S=3.3V 管子未通，但 **N-MOS 内部自带从 S 指向 B 的寄生体二极管**先正向导通，立刻把 S 极拽下来到 `~0.7V` → 此时 `V_GS = 3.3 - 0.7 = 2.6V > V_th`，MOS 管沟道瞬间完全导通（压降几乎 0V），把 3.3V 侧稳稳拉到 `~0V`！一颗几分钱的小 MOS 管完美实现无方向控制的自动双向电平转换！"
     }
   ]
 };

@@ -136,6 +136,12 @@
             :class="mode === 'wrong' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'"
             class="px-3 py-1.5 rounded-md text-sm">错题本 ({{ wrongCount }})</button>
         </div>
+        <button @click="toggleShuffle"
+          :class="shuffleOrder ? 'border-indigo-500/60 bg-indigo-600/20 text-indigo-200' : 'border-slate-600 bg-slate-800 text-slate-400 hover:text-slate-200'"
+          class="px-3 py-1.5 rounded-lg border text-xs whitespace-nowrap"
+          title="开启后将同一考点的多道变式题打散分布，避免连续剧透考点">
+          {{ shuffleOrder ? '🔀 考点已打散' : '📋 按考点顺序' }}
+        </button>
         <button @click="manualSync"
           :class="{
             'border-emerald-500/60 text-emerald-300': syncStatus === 'synced',
@@ -149,7 +155,7 @@
           <span v-else-if="syncStatus === 'error'">☁ {{ syncMessage || '同步失败，点击重试' }}</span>
           <span v-else>☁ {{ syncMessage }}</span>
         </button>
-        <button @click="openTokenPanel" class="text-[10px] text-slate-500 hover:text-indigo-300 underline decoration-dotted underline-offset-2 whitespace-nowrap">v{{ appVersion }} · {{ syncToken ? '令牌已配置' : '无令牌' }} · 本地{{ Object.keys(progress).length }}题</button>
+        <button @click="openTokenPanel" class="text-[10px] text-slate-500 hover:text-indigo-300 underline decoration-dotted underline-offset-2 whitespace-nowrap">v{{ appVersion }} · {{ syncToken ? '令牌已配置' : '无令牌' }} · 本库{{ stats.answered }}题</button>
         <div class="flex items-center gap-3">
           <button @click="exportData" class="text-xs text-slate-400 hover:text-indigo-300 underline underline-offset-2">
             导出进度
@@ -208,13 +214,20 @@
         </div>
       </div>
 
+      <!-- 专题标签筛选条 -->
+      <div v-if="activeTag" class="mb-4 flex items-center justify-between gap-3 rounded-lg border border-indigo-500/50 bg-indigo-500/10 px-4 py-2.5 text-sm text-indigo-200">
+        <span>跨模块专题连刷：<strong class="text-white">#{{ activeTag }}</strong>（共 {{ filteredQuestions.length }} 题，已按进阶顺序排列）</span>
+        <button @click="clearTag" class="px-2.5 py-1 rounded text-xs bg-slate-800 border border-slate-600 text-slate-200 hover:border-indigo-400 whitespace-nowrap">退出专题</button>
+      </div>
+
       <!-- 题目卡片 -->
       <question-card
         v-if="currentQuestion"
         :key="currentQuestion.id"
         :question="currentQuestion"
         :record="progress[currentQuestion.id]"
-        @answered="onAnswered">
+        @answered="onAnswered"
+        @pick-tag="selectTag">
       </question-card>
 
       <!-- 空状态 -->
@@ -357,6 +370,16 @@ function loadToken() {
 
 function normalizeText(s) {
   return String(s == null ? '' : s).trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function hashId(s) {
+  let h = 2166136261;
+  const str = String(s || '');
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
 }
 
 function loadScript(src) {
@@ -575,10 +598,21 @@ const questionCard = {
 
     <!-- 解析 -->
     <div class="mt-5 border-t border-slate-700 pt-4">
-      <button @click="showExplanation = !showExplanation"
-        class="text-sm text-indigo-400 hover:text-indigo-300">
-        {{ showExplanation ? '收起解析' : '查看解析' }}
-      </button>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <button @click="showExplanation = !showExplanation"
+          class="text-sm text-indigo-400 hover:text-indigo-300">
+          {{ showExplanation ? '收起解析' : '查看解析' }}
+        </button>
+        <div v-if="(judged || showExplanation) && question.tags && question.tags.length" class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[11px] text-slate-500">关联考点：</span>
+          <button
+            v-for="tag in question.tags" :key="tag"
+            @click="$emit('pick-tag', tag)"
+            class="text-[11px] px-2 py-0.5 rounded-full bg-slate-700/80 text-indigo-300 border border-slate-600 hover:border-indigo-400 hover:bg-indigo-600/20">
+            #{{ tag }}
+          </button>
+        </div>
+      </div>
       <div v-if="showExplanation" class="md-body mt-3" v-html="renderMd(question.explanation)"></div>
     </div>
 
@@ -605,11 +639,13 @@ const app = Vue.createApp({
       mode: 'todo',
       modePinned: false,
       activeCategory: 'all',
+      activeTag: '',
+      shuffleOrder: true,
       cursor: 0,
       pendingCursor: 0,
       progress: {},
       wrong: {},
-      appVersion: '1.4.2',
+      appVersion: '2.0.0',
       syncToken: '',
       syncStatus: 'off',
       syncMessage: '',
@@ -628,6 +664,11 @@ const app = Vue.createApp({
     };
   },
   computed: {
+    questionIdMap: function () {
+      const m = {};
+      this.questions.forEach(function (q) { m[q.id] = true; });
+      return m;
+    },
     categories: function () {
       const counts = {};
       this.questions.forEach(function (q) {
@@ -642,7 +683,11 @@ const app = Vue.createApp({
     filteredQuestions: function () {
       const self = this;
       let list = this.questions;
-      if (this.activeCategory !== 'all') {
+      if (this.activeTag) {
+        list = list.filter(function (q) {
+          return Array.isArray(q.tags) && q.tags.indexOf(self.activeTag) >= 0;
+        });
+      } else if (this.activeCategory !== 'all') {
         list = list.filter(function (q) { return q.category === self.activeCategory; });
       }
       if (this.mode === 'wrong') {
@@ -651,19 +696,26 @@ const app = Vue.createApp({
       if (this.mode === 'todo') {
         list = list.filter(function (q) { return !self.progress[q.id]; });
       }
+      if (this.shuffleOrder && !this.activeTag) {
+        list = list.slice().sort(function (a, b) {
+          return hashId(a.id) - hashId(b.id);
+        });
+      }
       return list;
     },
     currentQuestion: function () {
       return this.filteredQuestions[this.cursor] || null;
     },
     wrongCount: function () {
-      return Object.keys(this.wrong).length;
+      const map = this.questionIdMap;
+      return Object.keys(this.wrong).filter(function (id) { return !!map[id]; }).length;
     },
     todoCount: function () {
       return this.questions.filter(function (q) { return !this.progress[q.id]; }, this).length;
     },
     stats: function () {
-      const ids = Object.keys(this.progress);
+      const map = this.questionIdMap;
+      const ids = Object.keys(this.progress).filter(function (id) { return !!map[id]; });
       const answered = ids.length;
       const correct = ids.filter(function (id) { return this.progress[id].correct; }, this).length;
       return {
@@ -726,8 +778,24 @@ const app = Vue.createApp({
     },
     selectCategory: function (cat) {
       this.view = 'quiz';
+      this.activeTag = '';
       this.activeCategory = cat;
       this.cursor = 0;
+    },
+    selectTag: function (tag) {
+      this.view = 'quiz';
+      this.activeTag = tag;
+      if (this.mode === 'todo') this.mode = 'practice';
+      this.cursor = 0;
+    },
+    clearTag: function () {
+      this.activeTag = '';
+      this.cursor = 0;
+    },
+    toggleShuffle: function () {
+      this.shuffleOrder = !this.shuffleOrder;
+      this.cursor = 0;
+      this.persistUi();
     },
     setMode: function (m) {
       this.modePinned = true;
@@ -793,6 +861,7 @@ const app = Vue.createApp({
         mode: this.mode,
         modePinned: this.modePinned,
         activeCategory: this.activeCategory,
+        shuffleOrder: this.shuffleOrder,
         cursor: this.cursor
       });
     },
@@ -1088,6 +1157,9 @@ const app = Vue.createApp({
     init: function () {
       const savedUi = loadJSON(KEYS.ui, null);
       // 仅当用户主动点过某个模式（modePinned）才恢复；否则保持默认：未做题、全部分类、第一道
+      if (savedUi && typeof savedUi.shuffleOrder === 'boolean') {
+        this.shuffleOrder = savedUi.shuffleOrder;
+      }
       if (savedUi && savedUi.modePinned) {
         if (savedUi.mode === 'practice' || savedUi.mode === 'wrong' || savedUi.mode === 'todo') {
           this.mode = savedUi.mode;
