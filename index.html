@@ -260,50 +260,158 @@
       </div>
 
       <!-- 单词本 -->
-      <div v-else class="bg-slate-800 rounded-xl border border-slate-700 p-5 md:p-7">
-        <div class="flex items-center justify-between mb-5">
+      <div v-else class="bg-slate-800 rounded-xl border border-slate-700 p-4 md:p-7">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
-            <h2 class="text-lg font-semibold text-white">嵌入式英语单词</h2>
-            <p class="text-sm text-slate-400 mt-1">已掌握 {{ wordKnownCount }} / {{ words.length }}，剩余 {{ wordLeftCount }} 个</p>
+            <h2 class="text-lg font-semibold text-white">{{ wordMeta.title || '芯片手册与嵌软英语' }}</h2>
+            <p class="text-xs md:text-sm text-slate-400 mt-1">已掌握 {{ wordKnownCount }} / {{ words.length }}，剩余 {{ wordLeftCount }} 个</p>
           </div>
-          <div class="flex items-center gap-2">
-            <button @click="resetWordState" class="px-3 py-2 rounded-lg text-sm bg-slate-700/60 text-slate-300 hover:bg-slate-700">重置</button>
-            <button @click="setView('quiz')" class="px-3 py-2 rounded-lg text-sm bg-slate-700/60 text-slate-300 hover:bg-slate-700">返回刷题</button>
-          </div>
-        </div>
-
-        <div v-if="!currentWord" class="text-center py-10">
-          <template v-if="wordLeftCount === 0">
-            <p class="text-2xl mb-2">🎉</p>
-            <p class="text-lg text-white mb-2">全部 {{ words.length }} 个单词都已掌握</p>
-            <p class="text-sm text-slate-400 mb-6">重置后可重新过一遍</p>
-          </template>
-          <template v-else>
-            <p class="text-slate-300 mb-6">本次复习 {{ wordLeftCount }} 个还没掌握的单词，模糊和不认识的会自动再来一轮</p>
-            <button @click="startWords" class="px-6 py-2.5 rounded-lg bg-indigo-600 text-white text-sm hover:bg-indigo-500">开始背单词</button>
-          </template>
-        </div>
-
-        <div v-else>
-          <div class="flex items-center justify-between text-sm text-slate-400 mb-4">
-            <span>第 {{ round }} 轮</span>
-            <span>{{ studyPos + 1 }} / {{ studyList.length }}</span>
-          </div>
-
-          <div @click="flipWord" class="cursor-pointer bg-slate-900/60 border border-slate-700 rounded-xl p-8 md:p-12 text-center min-h-[220px] flex flex-col items-center justify-center">
-            <p class="text-3xl md:text-4xl font-bold text-white tracking-wide">{{ currentWord.word }}</p>
-            <p class="text-sm text-slate-400 mt-2">{{ currentWord.pos }}</p>
-            <div v-if="flipped" class="mt-6">
-              <p v-if="currentWord.full" class="text-sm text-indigo-300 mb-2">{{ currentWord.full }}</p>
-              <p class="text-xl text-slate-100">{{ currentWord.zh }}</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="inline-flex rounded-lg border border-slate-700 bg-slate-900/70 p-0.5">
+              <button @click="setWordMode('study')"
+                :class="wordMode === 'study' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'"
+                class="px-3 py-1.5 rounded-md text-xs md:text-sm">背词卡片</button>
+              <button @click="setWordMode('lookup')"
+                :class="wordMode === 'lookup' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'"
+                class="px-3 py-1.5 rounded-md text-xs md:text-sm">速查词表</button>
             </div>
-            <p v-else class="text-xs text-slate-500 mt-6">点击卡片查看释义</p>
+            <button @click="resetWordState" class="px-3 py-1.5 rounded-lg text-xs md:text-sm bg-slate-700/60 text-slate-300 hover:bg-slate-700">重置</button>
+            <button @click="setView('quiz')" class="px-3 py-1.5 rounded-lg text-xs md:text-sm bg-slate-700/60 text-slate-300 hover:bg-slate-700">返回刷题</button>
+          </div>
+        </div>
+
+        <!-- 分类筛选栏 -->
+        <div class="flex flex-wrap gap-1.5 mb-5 pb-3 border-b border-slate-700/80">
+          <button @click="selectWordGroup('all')"
+            :class="activeWordGroup === 'all' ? 'bg-indigo-600/25 text-indigo-200 border-indigo-500/60' : 'bg-slate-900/50 text-slate-300 border-slate-700 hover:border-slate-500'"
+            class="px-2.5 py-1 rounded-lg border text-xs flex items-center gap-1.5">
+            <span>全部</span>
+            <span class="text-[11px] opacity-75">{{ wordKnownCount }}/{{ words.length }}</span>
+          </button>
+          <button v-for="g in wordGroups" :key="g" @click="selectWordGroup(g)"
+            :class="activeWordGroup === g ? 'bg-indigo-600/25 text-indigo-200 border-indigo-500/60' : 'bg-slate-900/50 text-slate-300 border-slate-700 hover:border-slate-500'"
+            class="px-2.5 py-1 rounded-lg border text-xs flex items-center gap-1.5">
+            <span>{{ g }}</span>
+            <span class="text-[11px] opacity-75">{{ wordGroupKnown(g) }}/{{ wordGroupTotal(g) }}</span>
+          </button>
+        </div>
+
+        <!-- 模式 1：背词卡片 -->
+        <div v-if="wordMode === 'study'">
+          <div v-if="!currentWord" class="text-center py-10">
+            <template v-if="activeGroupLeftCount === 0">
+              <p class="text-2xl mb-2">🎉</p>
+              <p class="text-lg text-white mb-2">
+                {{ activeWordGroup === 'all' ? '全部 ' + words.length + ' 个单词都已掌握' : '「' + activeWordGroup + '」分组已全部掌握' }}
+              </p>
+              <p class="text-sm text-slate-400 mb-6">可切换其他分类，或在速查词表随时检索回顾</p>
+            </template>
+            <template v-else>
+              <p class="text-slate-300 text-sm md:text-base mb-6">
+                {{ activeWordGroup === 'all' ? '全词库' : '「' + activeWordGroup + '」' }}还有 <strong class="text-white">{{ activeGroupLeftCount }}</strong> 个未掌握单词，模糊和不认识的会自动进入下一轮强化
+              </p>
+              <button @click="startWords" class="px-6 py-2.5 rounded-lg bg-indigo-600 text-white text-sm hover:bg-indigo-500">开始背单词</button>
+            </template>
           </div>
 
-          <div class="grid grid-cols-3 gap-3 mt-5">
-            <button @click="answerWord('unknown')" class="py-2.5 rounded-lg text-sm bg-rose-500/15 text-rose-300 border border-rose-500/40 hover:bg-rose-500/25">不认识</button>
-            <button @click="answerWord('vague')" class="py-2.5 rounded-lg text-sm bg-amber-500/15 text-amber-300 border border-amber-500/40 hover:bg-amber-500/25">模糊</button>
-            <button @click="answerWord('known')" class="py-2.5 rounded-lg text-sm bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25">认识</button>
+          <div v-else>
+            <div class="flex items-center justify-between text-xs md:text-sm text-slate-400 mb-3">
+              <span>第 {{ round }} 轮 · {{ currentWord.group }}</span>
+              <span>{{ studyPos + 1 }} / {{ studyList.length }}</span>
+            </div>
+
+            <div @click="flipWord" class="cursor-pointer bg-slate-900/70 border border-slate-700 rounded-xl p-6 md:p-9 min-h-[260px] flex flex-col justify-center">
+              <div class="text-center">
+                <span class="inline-block text-[11px] px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 mb-3">{{ currentWord.group }}</span>
+                <p class="text-2xl md:text-4xl font-bold text-white tracking-wide break-words">{{ currentWord.word }}</p>
+                <p class="text-xs md:text-sm text-slate-400 mt-1.5">{{ currentWord.pos }}</p>
+              </div>
+
+              <div v-if="flipped" class="mt-6 pt-5 border-t border-slate-700/80 text-left space-y-4">
+                <div class="text-center">
+                  <p v-if="currentWord.full" class="text-xs md:text-sm text-indigo-300 font-mono mb-1">{{ currentWord.full }}</p>
+                  <p class="text-lg md:text-xl font-semibold text-slate-100">{{ currentWord.zh }}</p>
+                </div>
+
+                <div v-if="currentWord.enEx" class="rounded-lg bg-slate-800/90 border border-slate-700 p-3.5">
+                  <p class="text-[11px] font-semibold text-sky-400 mb-1.5">手册 / 工程原句</p>
+                  <p class="text-sm text-slate-100 font-mono leading-relaxed">{{ currentWord.enEx }}</p>
+                  <p v-if="currentWord.zhEx" class="text-xs md:text-sm text-slate-300 mt-1.5 leading-relaxed">{{ currentWord.zhEx }}</p>
+                </div>
+
+                <div v-if="currentWord.note" class="rounded-lg bg-indigo-950/40 border border-indigo-500/30 p-3.5">
+                  <p class="text-[11px] font-semibold text-indigo-300 mb-1">应用场景与辨析</p>
+                  <p class="text-xs md:text-sm text-slate-200 leading-relaxed">{{ currentWord.note }}</p>
+                </div>
+              </div>
+              <p v-else class="text-xs text-slate-500 mt-8 text-center">点击卡片查看手册释义、原句与应用场景</p>
+            </div>
+
+            <div class="grid grid-cols-3 gap-3 mt-5">
+              <button @click="answerWord('unknown')" class="py-2.5 rounded-lg text-sm bg-rose-500/15 text-rose-300 border border-rose-500/40 hover:bg-rose-500/25">不认识</button>
+              <button @click="answerWord('vague')" class="py-2.5 rounded-lg text-sm bg-amber-500/15 text-amber-300 border border-amber-500/40 hover:bg-amber-500/25">模糊</button>
+              <button @click="answerWord('known')" class="py-2.5 rounded-lg text-sm bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25">认识</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 模式 2：速查搜索表 -->
+        <div v-else>
+          <div class="flex items-center gap-2 mb-4">
+            <div class="relative flex-1">
+              <input
+                v-model="wordSearch"
+                type="text"
+                placeholder="输入英文词、缩写全称、中文释义或手册关键词即时检索…"
+                class="w-full rounded-lg border border-slate-600 bg-slate-900 px-3.5 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-400" />
+              <button v-if="wordSearch" @click="wordSearch = ''"
+                class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-white px-1">清除</button>
+            </div>
+            <span class="text-xs text-slate-400 shrink-0">{{ lookupWords.length }} 条</span>
+          </div>
+
+          <div v-if="lookupWords.length === 0" class="text-center py-10 text-sm text-slate-400">
+            没有找到匹配的词条，试试换个关键词或切回「全部」分类
+          </div>
+
+          <div v-else class="space-y-2 max-h-[68vh] overflow-y-auto pr-1">
+            <div v-for="w in lookupWords" :key="w.word"
+              class="rounded-lg border border-slate-700/90 bg-slate-900/60 overflow-hidden">
+              <div @click="toggleWordExpand(w.word)"
+                class="cursor-pointer px-3.5 py-3 flex items-start justify-between gap-3 hover:bg-slate-800/60">
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-semibold text-white text-sm md:text-base">{{ w.word }}</span>
+                    <span class="text-[11px] text-slate-400">{{ w.pos }}</span>
+                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-indigo-300 border border-slate-700">{{ w.group }}</span>
+                    <span v-if="wordState[w.word] === 'known'" class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">已掌握</span>
+                    <span v-else-if="wordState[w.word] === 'vague'" class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">模糊</span>
+                  </div>
+                  <p class="text-xs md:text-sm text-slate-300 mt-1">{{ w.zh }}</p>
+                </div>
+                <span class="text-xs text-slate-500 shrink-0 pt-0.5">{{ expandedWords[w.word] ? '收起 ▲' : '原句 ▼' }}</span>
+              </div>
+
+              <div v-if="expandedWords[w.word]" class="px-3.5 pb-3.5 pt-2 border-t border-slate-700/70 bg-slate-900/90 space-y-2.5 text-xs md:text-sm">
+                <p v-if="w.full" class="text-indigo-300 font-mono">全称：{{ w.full }}</p>
+                <div v-if="w.enEx" class="rounded bg-slate-800/90 border border-slate-700/80 p-2.5">
+                  <p class="text-[11px] font-semibold text-sky-400 mb-1">手册 / 工程原句</p>
+                  <p class="text-slate-100 font-mono leading-relaxed">{{ w.enEx }}</p>
+                  <p v-if="w.zhEx" class="text-slate-300 mt-1 leading-relaxed">{{ w.zhEx }}</p>
+                </div>
+                <div v-if="w.note" class="rounded bg-indigo-950/35 border border-indigo-500/25 p-2.5">
+                  <p class="text-[11px] font-semibold text-indigo-300 mb-1">应用场景与辨析</p>
+                  <p class="text-slate-200 leading-relaxed">{{ w.note }}</p>
+                </div>
+                <div class="flex justify-end pt-1">
+                  <button @click.stop="toggleWordKnown(w.word)"
+                    :class="wordState[w.word] === 'known' ? 'border-slate-600 text-slate-300 hover:text-amber-300' : 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'"
+                    class="px-2.5 py-1 rounded border text-xs">
+                    {{ wordState[w.word] === 'known' ? '取消已掌握（重新复习）' : '标为已掌握' }}
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -420,6 +528,17 @@ function isNewerBank(candidate, current) {
   const curD = String((current.meta && current.meta.updatedAt) || '');
   if (cd && curD && cd !== curD) return cd > curD;
   return candidate.questions.length !== current.questions.length;
+}
+
+function isNewerWords(candidate, current) {
+  if (!candidate || !Array.isArray(candidate.words) || !candidate.words.length) return false;
+  if (!current || !Array.isArray(current.words) || !current.words.length) return true;
+  const cmp = compareSemver(candidate.meta && candidate.meta.version, current.meta && current.meta.version);
+  if (cmp !== 0) return cmp > 0;
+  const cd = String((candidate.meta && candidate.meta.updatedAt) || '');
+  const curD = String((current.meta && current.meta.updatedAt) || '');
+  if (cd && curD && cd !== curD) return cd > curD;
+  return candidate.words.length !== current.words.length;
 }
 
 function openBankDb() {
@@ -720,7 +839,7 @@ const app = Vue.createApp({
       pendingCursor: 0,
       progress: {},
       wrong: {},
-      appVersion: '2.2.1',
+      appVersion: '2.3.0',
       bankUpdating: false,
       bankUpdateMsg: '',
       syncToken: '',
@@ -731,8 +850,13 @@ const app = Vue.createApp({
       showTokenPanel: false,
       tokenDraft: '',
       view: 'quiz',
+      wordMeta: {},
       words: [],
       wordState: {},
+      wordMode: 'study',
+      activeWordGroup: 'all',
+      wordSearch: '',
+      expandedWords: {},
       studyList: [],
       studyPos: 0,
       carryList: [],
@@ -802,18 +926,46 @@ const app = Vue.createApp({
         rate: answered ? Math.round(correct / answered * 100) : 0
       };
     },
+    wordGroups: function () {
+      const counts = {};
+      this.words.forEach(function (w) {
+        if (w.group) counts[w.group] = (counts[w.group] || 0) + 1;
+      });
+      const order = (this.wordMeta && this.wordMeta.groups) || [];
+      return [].concat(order, Object.keys(counts)).filter(function (v, i, arr) {
+        return arr.indexOf(v) === i && counts[v];
+      });
+    },
+    filteredWords: function () {
+      if (this.activeWordGroup === 'all') return this.words;
+      const g = this.activeWordGroup;
+      return this.words.filter(function (w) { return w.group === g; });
+    },
+    lookupWords: function () {
+      const kw = String(this.wordSearch || '').trim().toLowerCase();
+      if (!kw) return this.filteredWords;
+      return this.filteredWords.filter(function (w) {
+        const hay = [w.word, w.full, w.zh, w.enEx, w.zhEx, w.note, w.group].join(' ').toLowerCase();
+        return hay.indexOf(kw) >= 0;
+      });
+    },
     currentWord: function () {
       const key = this.studyList[this.studyPos];
       if (!key) return null;
       return this.words.find(function (w) { return w.word === key; }) || null;
     },
     wordKnownCount: function () {
-      return Object.keys(this.wordState).filter(function (k) {
-        return this.wordState[k] === 'known';
+      return this.words.filter(function (w) {
+        return this.wordState[w.word] === 'known';
       }, this).length;
     },
     wordLeftCount: function () {
       return this.words.filter(function (w) {
+        return this.wordState[w.word] !== 'known';
+      }, this).length;
+    },
+    activeGroupLeftCount: function () {
+      return this.filteredWords.filter(function (w) {
         return this.wordState[w.word] !== 'known';
       }, this).length;
     }
@@ -882,8 +1034,39 @@ const app = Vue.createApp({
     setView: function (v) {
       this.view = v;
     },
+    setWordMode: function (m) {
+      this.wordMode = m;
+    },
+    selectWordGroup: function (g) {
+      this.activeWordGroup = g;
+      this.studyList = [];
+      this.studyPos = 0;
+      this.carryList = [];
+      this.round = 1;
+      this.flipped = false;
+    },
+    wordGroupTotal: function (g) {
+      return this.words.filter(function (w) { return w.group === g; }).length;
+    },
+    wordGroupKnown: function (g) {
+      return this.words.filter(function (w) {
+        return w.group === g && this.wordState[w.word] === 'known';
+      }, this).length;
+    },
+    toggleWordExpand: function (wordKey) {
+      this.expandedWords[wordKey] = !this.expandedWords[wordKey];
+    },
+    toggleWordKnown: function (wordKey) {
+      if (this.wordState[wordKey] === 'known') {
+        this.wordState[wordKey] = 'unknown';
+      } else {
+        this.wordState[wordKey] = 'known';
+      }
+      saveJSON(KEYS.words, this.wordState);
+      this.schedulePush();
+    },
     startWords: function () {
-      this.studyList = this.words.filter(function (w) {
+      this.studyList = this.filteredWords.filter(function (w) {
         return this.wordState[w.word] !== 'known';
       }, this).map(function (w) { return w.word; });
       this.studyPos = 0;
@@ -1001,29 +1184,46 @@ const app = Vue.createApp({
       this.bankUpdating = true;
       this.bankUpdateMsg = '';
       const self = this;
-      const remoteUrl = (location.hostname === 'appassets.androidplatform.net' || location.protocol === 'file:')
-        ? 'https://gaofayi.github.io/embedded-quiz/questions.json?_t=' + Date.now()
-        : './questions.json?_t=' + Date.now();
-      fetch(remoteUrl, { cache: 'no-store' })
-        .then(function (res) {
-          if (!res.ok) throw new Error('HTTP ' + res.status);
-          return res.json();
-        })
-        .then(function (data) {
+      const isLocal = (location.hostname === 'appassets.androidplatform.net' || location.protocol === 'file:');
+      const base = isLocal ? 'https://gaofayi.github.io/embedded-quiz/' : './';
+      const ts = '?_t=' + Date.now();
+      const qReq = fetch(base + 'questions.json' + ts, { cache: 'no-store' }).then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      });
+      const wReq = fetch(base + 'words.json' + ts, { cache: 'no-store' }).then(function (res) {
+        return res.ok ? res.json() : null;
+      }).catch(function () { return null; });
+      Promise.all([qReq, wReq])
+        .then(function (results) {
+          const data = results[0];
+          const wdata = results[1];
           if (!data || !Array.isArray(data.questions) || !data.questions.length) {
             throw new Error('题库格式异常');
           }
-          const cur = { meta: self.meta, questions: self.questions };
-          if (isNewerBank(data, cur)) {
-            return idbSet('questions_override', data).then(function () {
+          const jobs = [];
+          const msgs = [];
+          const curQ = { meta: self.meta, questions: self.questions };
+          if (isNewerBank(data, curQ)) {
+            jobs.push(idbSet('questions_override', data).then(function () {
               self.applyData(data);
-              self.bankUpdateMsg = '已更新至 v' + ((data.meta && data.meta.version) || '?') + '（' + data.questions.length + '题）';
-            });
-          } else {
-            self.bankUpdateMsg = '已是最新（v' + ((self.meta && self.meta.version) || '?') + '）';
+              msgs.push('题库v' + ((data.meta && data.meta.version) || '?'));
+            }));
           }
+          const curW = { meta: self.wordMeta, words: self.words };
+          if (wdata && isNewerWords(wdata, curW)) {
+            jobs.push(idbSet('words_override', wdata).then(function () {
+              self.wordMeta = wdata.meta || {};
+              self.words = wdata.words || [];
+              msgs.push('词库' + self.words.length + '词');
+            }));
+          }
+          return Promise.all(jobs).then(function () {
+            if (msgs.length) self.bankUpdateMsg = '已更新：' + msgs.join(' + ');
+            else self.bankUpdateMsg = '已是最新（v' + ((self.meta && self.meta.version) || '?') + '）';
+          });
         })
-        .catch(function (err) {
+        .catch(function () {
           self.bankUpdateMsg = '更新失败，请检查网络';
         })
         .finally(function () {
@@ -1319,15 +1519,31 @@ const app = Vue.createApp({
           });
         });
 
+      const applyBundledWordsAndCheckOverride = function (bundledWords) {
+        self.wordMeta = bundledWords.meta || {};
+        self.words = bundledWords.words || [];
+        idbGet('words_override').then(function (cached) {
+          if (isNewerWords(cached, bundledWords)) {
+            self.wordMeta = cached.meta || {};
+            self.words = cached.words || [];
+          }
+        });
+      };
       fetch('./words.json')
         .then(function (res) {
           if (!res.ok) throw new Error('HTTP ' + res.status);
           return res.json();
         })
         .then(function (data) {
-          self.words = data.words || [];
+          applyBundledWordsAndCheckOverride(data);
         })
-        .catch(function () { /* 单词本加载失败不影响刷题 */ });
+        .catch(function () {
+          loadScript('./words.js').then(function (ok) {
+            if (ok && window.WORDS_DATA) {
+              applyBundledWordsAndCheckOverride(window.WORDS_DATA);
+            }
+          });
+        });
     }
   },
   mounted: function () {
