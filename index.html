@@ -2,7 +2,14 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#0f172a" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="嵌入式刷题册" />
+<link rel="manifest" href="./manifest.json" />
+<link rel="icon" type="image/png" href="./icons/icon-192.png" />
+<link rel="apple-touch-icon" href="./icons/icon-192.png" />
 <title>嵌入式 / Linux 驱动刷题册</title>
 
 <script src="./vendor/tailwind.js"></script>
@@ -156,7 +163,10 @@
           <span v-else>☁ {{ syncMessage }}</span>
         </button>
         <button @click="openTokenPanel" class="text-[10px] text-slate-500 hover:text-indigo-300 underline decoration-dotted underline-offset-2 whitespace-nowrap">v{{ appVersion }} · {{ syncToken ? '令牌已配置' : '无令牌' }} · 本库{{ stats.answered }}题</button>
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <button @click="checkBankUpdate" :disabled="bankUpdating" class="text-xs text-slate-400 hover:text-indigo-300 underline underline-offset-2 disabled:opacity-50">
+            {{ bankUpdating ? '检查更新中…' : (bankUpdateMsg || '更新题库') }}
+          </button>
           <button @click="exportData" class="text-xs text-slate-400 hover:text-indigo-300 underline underline-offset-2">
             导出进度
           </button>
@@ -389,6 +399,71 @@ function loadScript(src) {
     s.onload = function () { resolve(true); };
     s.onerror = function () { resolve(false); };
     document.head.appendChild(s);
+  });
+}
+
+function compareSemver(a, b) {
+  const pa = String(a || '0.0.0').split('.').map(function (n) { return parseInt(n, 10) || 0; });
+  const pb = String(b || '0.0.0').split('.').map(function (n) { return parseInt(n, 10) || 0; });
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0) ? 1 : -1;
+  }
+  return 0;
+}
+
+function isNewerBank(candidate, current) {
+  if (!candidate || !Array.isArray(candidate.questions) || !candidate.questions.length) return false;
+  if (!current || !Array.isArray(current.questions) || !current.questions.length) return true;
+  const cmp = compareSemver(candidate.meta && candidate.meta.version, current.meta && current.meta.version);
+  if (cmp !== 0) return cmp > 0;
+  const cd = String((candidate.meta && candidate.meta.updatedAt) || '');
+  const curD = String((current.meta && current.meta.updatedAt) || '');
+  if (cd && curD && cd !== curD) return cd > curD;
+  return candidate.questions.length !== current.questions.length;
+}
+
+function openBankDb() {
+  return new Promise(function (resolve) {
+    if (typeof indexedDB === 'undefined') { resolve(null); return; }
+    try {
+      const req = indexedDB.open('embedded_quiz_bank_db', 1);
+      req.onupgradeneeded = function (e) {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { resolve(null); };
+    } catch (e) {
+      resolve(null);
+    }
+  });
+}
+
+function idbGet(key) {
+  return openBankDb().then(function (db) {
+    if (!db) return null;
+    return new Promise(function (resolve) {
+      try {
+        const tx = db.transaction('kv', 'readonly');
+        const req = tx.objectStore('kv').get(key);
+        req.onsuccess = function () { resolve(req.result || null); };
+        req.onerror = function () { resolve(null); };
+      } catch (e) { resolve(null); }
+    });
+  });
+}
+
+function idbSet(key, val) {
+  return openBankDb().then(function (db) {
+    if (!db) return false;
+    return new Promise(function (resolve) {
+      try {
+        const tx = db.transaction('kv', 'readwrite');
+        tx.objectStore('kv').put(val, key);
+        tx.oncomplete = function () { resolve(true); };
+        tx.onerror = function () { resolve(false); };
+      } catch (e) { resolve(false); }
+    });
   });
 }
 
@@ -645,7 +720,9 @@ const app = Vue.createApp({
       pendingCursor: 0,
       progress: {},
       wrong: {},
-      appVersion: '2.1.0',
+      appVersion: '2.2.0',
+      bankUpdating: false,
+      bankUpdateMsg: '',
       syncToken: '',
       syncStatus: 'off',
       syncMessage: '',
@@ -901,11 +978,16 @@ const app = Vue.createApp({
         wrong: this.wrong,
         words: this.wordState
       };
-      const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
+      const jsonStr = JSON.stringify(payload);
       const d = new Date();
       const pad = function (n) { return String(n).padStart(2, '0'); };
       const name = 'embedded-quiz-progress-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.json';
+      if (window.AndroidBridge && typeof window.AndroidBridge.saveJson === 'function') {
+        window.AndroidBridge.saveJson(name, jsonStr);
+        return;
+      }
+      const blob = new Blob([jsonStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = name;
@@ -913,6 +995,41 @@ const app = Vue.createApp({
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+    },
+    checkBankUpdate: function () {
+      if (this.bankUpdating) return;
+      this.bankUpdating = true;
+      this.bankUpdateMsg = '';
+      const self = this;
+      const remoteUrl = (location.hostname === 'appassets.androidplatform.net' || location.protocol === 'file:')
+        ? 'https://gaofayi.github.io/embedded-quiz/questions.json?_t=' + Date.now()
+        : './questions.json?_t=' + Date.now();
+      fetch(remoteUrl, { cache: 'no-store' })
+        .then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.json();
+        })
+        .then(function (data) {
+          if (!data || !Array.isArray(data.questions) || !data.questions.length) {
+            throw new Error('题库格式异常');
+          }
+          const cur = { meta: self.meta, questions: self.questions };
+          if (isNewerBank(data, cur)) {
+            return idbSet('questions_override', data).then(function () {
+              self.applyData(data);
+              self.bankUpdateMsg = '已更新至 v' + ((data.meta && data.meta.version) || '?') + '（' + data.questions.length + '题）';
+            });
+          } else {
+            self.bankUpdateMsg = '已是最新（v' + ((self.meta && self.meta.version) || '?') + '）';
+          }
+        })
+        .catch(function (err) {
+          self.bankUpdateMsg = '更新失败，请检查网络';
+        })
+        .finally(function () {
+          self.bankUpdating = false;
+          setTimeout(function () { self.bankUpdateMsg = ''; }, 5000);
+        });
     },
     pickImport: function () {
       this.$refs.importFile.click();
@@ -1176,18 +1293,26 @@ const app = Vue.createApp({
       else this.setSync('off', '未配置云同步');
 
       const self = this;
+      const applyBundledAndCheckOverride = function (bundledData) {
+        self.applyData(bundledData);
+        idbGet('questions_override').then(function (cached) {
+          if (isNewerBank(cached, bundledData)) {
+            self.applyData(cached);
+          }
+        });
+      };
       fetch('./questions.json')
         .then(function (res) {
           if (!res.ok) throw new Error('HTTP ' + res.status);
           return res.json();
         })
         .then(function (data) {
-          self.applyData(data);
+          applyBundledAndCheckOverride(data);
         })
         .catch(function () {
           loadScript('./questions.js').then(function (ok) {
             if (ok && window.QUESTION_DATA) {
-              self.applyData(window.QUESTION_DATA);
+              applyBundledAndCheckOverride(window.QUESTION_DATA);
             } else {
               self.loadError = '无法读取 questions.json，且未找到 questions.js 兜底文件。';
             }
@@ -1213,6 +1338,27 @@ const app = Vue.createApp({
       else if (document.visibilityState === 'visible') self.pullOnVisible();
     });
     window.addEventListener('pagehide', function () { self.flushBeforeHide(); });
+    // Android 原生壳返回键与切后台刷盘桥接
+    window.__eqHandleBack = function () {
+      if (self.showTokenPanel) {
+        self.showTokenPanel = false;
+        return 'handled';
+      }
+      if (self.view !== 'quiz') {
+        self.setView('quiz');
+        return 'handled';
+      }
+      return 'exit';
+    };
+    window.__eqFlushSync = function () {
+      self.flushBeforeHide();
+    };
+    // 仅在真实 HTTPS 网页环境注册 Service Worker（Android WebView 已直接加载本地打包资源，无需 SW）
+    if ('serviceWorker' in navigator && location.protocol === 'https:' && location.hostname !== 'appassets.androidplatform.net') {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('./sw.js').catch(function () { /* 忽略注册失败 */ });
+      });
+    }
     // 前台心跳：亮屏期间每 10 秒检查未推送的更改，保证切走前数据已落地
     this._heartbeat = setInterval(function () {
       if (document.visibilityState === 'visible' && self.syncToken && self._dirty && !self._syncBusy) {

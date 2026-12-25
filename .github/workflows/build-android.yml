@@ -1,0 +1,107 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'index.html'
+      - 'questions.json'
+      - 'words.json'
+      - 'manifest.json'
+      - 'vendor/**'
+      - 'icons/**'
+      - 'android/**'
+      - '.github/workflows/build-android.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Sync web assets into Android app
+        run: |
+          mkdir -p android/app/src/main/assets/www
+          cp index.html questions.json words.json manifest.json android/app/src/main/assets/www/
+          cp -r vendor icons android/app/src/main/assets/www/
+          ls -lh android/app/src/main/assets/www/
+
+      - name: Prepare Android signing keystore
+        id: sign
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KS_PATH="$RUNNER_TEMP/release.jks"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KS_PATH"
+            echo "KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v \
+              -keystore "$KS_PATH" \
+              -storepass embeddedquiz123 \
+              -keypass embeddedquiz123 \
+              -alias embeddedquiz \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=EmbeddedQuiz, OU=Dev, O=EmbeddedQuiz, L=Hangzhou, S=ZJ, C=CN"
+            echo "KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=embeddedquiz123" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=embeddedquiz" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=embeddedquiz123" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Release APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon
+
+      - name: Collect signed APK
+        id: apk
+        run: |
+          VERSION=$(python3 -c "import re; m=re.search(r\"appVersion:\s*'([^']+)'\", open('index.html', encoding='utf-8').read()); print(m.group(1) if m else '2.2.0')")
+          SRC="android/app/build/outputs/apk/release/app-release.apk"
+          mkdir -p dist-apk
+          cp "$SRC" "dist-apk/embedded-quiz-v${VERSION}.apk"
+          cp "$SRC" "dist-apk/embedded-quiz-latest.apk"
+          ls -lh dist-apk/
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: embedded-quiz-apk
+          path: dist-apk/*.apk
+
+      - name: Publish APK to GitHub Release (android-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="android-latest"
+          TITLE="嵌入式刷题册 Android APK (v${{ steps.apk.outputs.version }})"
+          NOTES="全量 492 题离线独立安装包（断网秒开 + Gitee 三端云同步 + 内置题库热更新）。直接下载 \`embedded-quiz-latest.apk\` 安装到安卓手机即可。"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist-apk/embedded-quiz-latest.apk "dist-apk/embedded-quiz-v${{ steps.apk.outputs.version }}.apk" --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create "$TAG" dist-apk/embedded-quiz-latest.apk "dist-apk/embedded-quiz-v${{ steps.apk.outputs.version }}.apk" --title "$TITLE" --notes "$NOTES"
+          fi

@@ -1,0 +1,25 @@
+{
+  "name": "嵌入式刷题册",
+  "short_name": "嵌入式刷题册",
+  "description": "嵌入式软件 / STM32 / RTOS / Linux 驱动 492 题离线刷题册（支持 Gitee 多端云同步）",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
