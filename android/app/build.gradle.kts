@@ -5,18 +5,20 @@ plugins {
 
 android {
     namespace = "com.gaofayi.embeddedquiz"
-    compileSdk = 35
+    compileSdk = 34
 
     defaultConfig {
         applicationId = "com.gaofayi.embeddedquiz"
         minSdk = 24
-        targetSdk = 35
-        versionCode = 20200
-        versionName = "2.2.0"
+        targetSdk = 34
+        versionCode = 20201
+        versionName = "2.2.1"
     }
 
     signingConfigs {
         create("release") {
+            enableV1Signing = true
+            enableV2Signing = true
             val ksPath = System.getenv("KEYSTORE_PATH")
             if (!ksPath.isNullOrBlank()) {
                 storeFile = file(ksPath)
@@ -52,5 +54,5 @@ android {
 }
 
 dependencies {
-    implementation("androidx.webkit:webkit:1.12.1")
+    // 零第三方依赖，纯原生 Android SDK + WebView，体积最小且兼容所有国产定制 ROM
 }

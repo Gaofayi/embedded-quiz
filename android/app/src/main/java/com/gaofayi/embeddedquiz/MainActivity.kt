@@ -2,7 +2,10 @@ package com.gaofayi.embeddedquiz
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -21,15 +24,19 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
-import androidx.webkit.WebViewAssetLoader
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
 
 class MainActivity : Activity() {
 
-    private lateinit var webView: WebView
+    private var webView: WebView? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var lastBackPressedAt: Long = 0L
 
@@ -44,131 +51,194 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        configureSystemBars()
-
-        val root = FrameLayout(this).apply {
-            setBackgroundColor(BG_COLOR)
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        }
-
-        // 适配 Android 15 全面屏 edge-to-edge，确保顶栏/底栏不被系统状态栏与导航条遮挡
-        root.setOnApplyWindowInsetsListener { view, insets ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            } else {
-                @Suppress("DEPRECATION")
-                view.setPadding(
-                    insets.systemWindowInsetLeft,
-                    insets.systemWindowInsetTop,
-                    insets.systemWindowInsetRight,
-                    insets.systemWindowInsetBottom
+        try {
+            val root = FrameLayout(this).apply {
+                setBackgroundColor(BG_COLOR)
+                fitsSystemWindows = true
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
                 )
             }
-            insets
+
+            val wv = WebView(this).apply {
+                setBackgroundColor(BG_COLOR)
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                overScrollMode = WebView.OVER_SCROLL_NEVER
+
+                settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    databaseEnabled = true
+                    allowFileAccess = false
+                    allowContentAccess = true
+                    cacheMode = WebSettings.LOAD_DEFAULT
+                    builtInZoomControls = false
+                    displayZoomControls = false
+                    useWideViewPort = true
+                    loadWithOverviewMode = true
+                    textZoom = 100
+                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                }
+
+                addJavascriptInterface(AndroidBridge(), "AndroidBridge")
+
+                webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(
+                        view: WebView,
+                        request: WebResourceRequest
+                    ): WebResourceResponse? {
+                        return serveLocalAsset(request.url)
+                    }
+
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView,
+                        request: WebResourceRequest
+                    ): Boolean {
+                        val uri = request.url
+                        if (uri.host == APP_HOST) return false
+                        return try {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            true
+                        } catch (_: Exception) {
+                            false
+                        }
+                    }
+                }
+
+                webChromeClient = object : WebChromeClient() {
+                    override fun onShowFileChooser(
+                        webView: WebView?,
+                        callback: ValueCallback<Array<Uri>>?,
+                        fileChooserParams: FileChooserParams?
+                    ): Boolean {
+                        filePathCallback?.onReceiveValue(null)
+                        filePathCallback = callback
+                        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain"))
+                        }
+                        return try {
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(
+                                Intent.createChooser(intent, "选择进度备份 JSON 文件"),
+                                REQ_FILE_CHOOSER
+                            )
+                            true
+                        } catch (_: Exception) {
+                            filePathCallback = null
+                            false
+                        }
+                    }
+                }
+            }
+
+            webView = wv
+            root.addView(wv)
+            setContentView(root)
+
+            // 必须在 setContentView 之后再配置系统栏，避免在部分国产 ROM 上提前调用 insetsController 闪退
+            root.post { configureSystemBars() }
+
+            wv.loadUrl(START_URL)
+        } catch (t: Throwable) {
+            showCrashFallback(t)
         }
+    }
 
-        val assetLoader = WebViewAssetLoader.Builder()
-            .setDomain(APP_HOST)
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
-            .build()
-
-        webView = WebView(this).apply {
-            setBackgroundColor(BG_COLOR)
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            overScrollMode = WebView.OVER_SCROLL_NEVER
-
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                databaseEnabled = true
-                allowFileAccess = false
-                allowContentAccess = true
-                cacheMode = WebSettings.LOAD_DEFAULT
-                builtInZoomControls = false
-                displayZoomControls = false
-                useWideViewPort = true
-                loadWithOverviewMode = true
-                textZoom = 100
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+    private fun serveLocalAsset(uri: Uri): WebResourceResponse? {
+        if (uri.host != APP_HOST) return null
+        val path = uri.path ?: return notFoundResponse()
+        if (!path.startsWith("/assets/")) return notFoundResponse()
+        val assetPath = path.removePrefix("/assets/")
+        if (assetPath.isEmpty() || assetPath.contains("..")) return notFoundResponse()
+        return try {
+            val stream = assets.open(assetPath)
+            val lower = assetPath.lowercase()
+            val (mime, encoding) = when {
+                lower.endsWith(".html") -> "text/html" to "UTF-8"
+                lower.endsWith(".js") -> "application/javascript" to "UTF-8"
+                lower.endsWith(".json") -> "application/json" to "UTF-8"
+                lower.endsWith(".css") -> "text/css" to "UTF-8"
+                lower.endsWith(".svg") -> "image/svg+xml" to "UTF-8"
+                lower.endsWith(".png") -> "image/png" to null
+                lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg" to null
+                lower.endsWith(".webp") -> "image/webp" to null
+                lower.endsWith(".ico") -> "image/x-icon" to null
+                else -> "application/octet-stream" to null
             }
-
-            addJavascriptInterface(AndroidBridge(), "AndroidBridge")
-
-            webViewClient = object : WebViewClient() {
-                override fun shouldInterceptRequest(
-                    view: WebView,
-                    request: WebResourceRequest
-                ): WebResourceResponse? {
-                    return assetLoader.shouldInterceptRequest(request.url)
-                }
-
-                override fun shouldOverrideUrlLoading(
-                    view: WebView,
-                    request: WebResourceRequest
-                ): Boolean {
-                    val uri = request.url
-                    if (uri.host == APP_HOST) return false
-                    return try {
-                        startActivity(Intent(Intent.ACTION_VIEW, uri))
-                        true
-                    } catch (_: Exception) {
-                        false
-                    }
-                }
-            }
-
-            webChromeClient = object : WebChromeClient() {
-                override fun onShowFileChooser(
-                    webView: WebView?,
-                    callback: ValueCallback<Array<Uri>>?,
-                    fileChooserParams: FileChooserParams?
-                ): Boolean {
-                    filePathCallback?.onReceiveValue(null)
-                    filePathCallback = callback
-                    val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "*/*"
-                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain"))
-                    }
-                    return try {
-                        @Suppress("DEPRECATION")
-                        startActivityForResult(
-                            Intent.createChooser(intent, "选择进度备份 JSON 文件"),
-                            REQ_FILE_CHOOSER
-                        )
-                        true
-                    } catch (_: Exception) {
-                        filePathCallback = null
-                        false
-                    }
-                }
-            }
+            val headers = mapOf("Access-Control-Allow-Origin" to "*")
+            WebResourceResponse(mime, encoding, 200, "OK", headers, stream)
+        } catch (_: Exception) {
+            notFoundResponse()
         }
+    }
 
-        root.addView(webView)
-        setContentView(root)
-        webView.loadUrl(START_URL)
+    private fun notFoundResponse(): WebResourceResponse {
+        return WebResourceResponse(
+            "text/plain",
+            "UTF-8",
+            404,
+            "Not Found",
+            emptyMap(),
+            ByteArrayInputStream(ByteArray(0))
+        )
     }
 
     private fun configureSystemBars() {
-        @Suppress("DEPRECATION")
-        window.statusBarColor = Color.parseColor("#0F172A")
-        @Suppress("DEPRECATION")
-        window.navigationBarColor = Color.parseColor("#0F172A")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.insetsController?.setSystemBarsAppearance(
-                0,
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            )
+        runCatching {
+            @Suppress("DEPRECATION")
+            window.statusBarColor = Color.parseColor("#0F172A")
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = Color.parseColor("#0F172A")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.insetsController?.setSystemBarsAppearance(
+                    0,
+                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                        WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                )
+            }
         }
+    }
+
+    private fun showCrashFallback(t: Throwable) {
+        val trace = buildString {
+            appendLine("嵌入式刷题册启动遇到异常（请截图或复制发给开发者排查）：")
+            appendLine("Android API: ${Build.VERSION.SDK_INT} | Model: ${Build.MANUFACTURER} ${Build.MODEL}")
+            appendLine()
+            appendLine(t.stackTraceToString())
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(BG_COLOR)
+            setPadding(40, 80, 40, 40)
+        }
+        val btn = Button(this).apply {
+            text = "复制错误信息"
+            setOnClickListener {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("crash", trace))
+                Toast.makeText(this@MainActivity, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val tv = TextView(this).apply {
+            text = trace
+            setTextColor(Color.parseColor("#FCA5A5"))
+            textSize = 13f
+            setTextIsSelectable(true)
+            setPadding(0, 24, 0, 0)
+        }
+        box.addView(btn)
+        box.addView(tv)
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(BG_COLOR)
+            addView(box)
+        }
+        setContentView(scroll)
     }
 
     @Deprecated("Deprecated in Java")
@@ -187,11 +257,12 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (!::webView.isInitialized) {
+        val wv = webView
+        if (wv == null) {
             finish()
             return
         }
-        webView.evaluateJavascript(
+        wv.evaluateJavascript(
             "(function(){ return window.__eqHandleBack ? window.__eqHandleBack() : 'exit'; })()"
         ) { value ->
             if (value == "\"handled\"") {
@@ -208,25 +279,20 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
-        if (::webView.isInitialized) {
-            webView.evaluateJavascript("window.__eqFlushSync && window.__eqFlushSync()", null)
-        }
+        webView?.evaluateJavascript("window.__eqFlushSync && window.__eqFlushSync()", null)
         super.onPause()
     }
 
     override fun onStop() {
-        if (::webView.isInitialized) {
-            webView.evaluateJavascript("window.__eqFlushSync && window.__eqFlushSync()", null)
-        }
+        webView?.evaluateJavascript("window.__eqFlushSync && window.__eqFlushSync()", null)
         super.onStop()
     }
 
     override fun onDestroy() {
         filePathCallback?.onReceiveValue(null)
         filePathCallback = null
-        if (::webView.isInitialized) {
-            webView.destroy()
-        }
+        webView?.destroy()
+        webView = null
         super.onDestroy()
     }
 
